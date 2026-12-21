@@ -1,0 +1,40 @@
+<div class="analytics">
+  <div class="between period">
+    <div><h2>Transfer decisions</h2><p>By decision date in India Standard Time</p></div>
+    <div class="filter" aria-label="Decision period">
+      @for (range of ranges; track range.key) {
+        <button [class.chosen]="days===range.key" [attr.aria-pressed]="days===range.key" (click)="choose(range.key)">{{range.label}}</button>
+      }
+    </div>
+  </div>
+  <div class="stats">
+    <section><span>Posted amount</span><strong data-testid="volume">{{money(result.volume)}}</strong></section>
+    <section><span>Posted</span><strong>{{result.posted}}</strong></section>
+    <section><span>Rejected</span><strong>{{result.rejected}}</strong></section>
+    <section><span>Average review time</span><strong>{{result.minutes===null?'—':(result.minutes===0?'Under 1 min':result.minutes+' min')}}</strong></section>
+  </div>
+  <div class="panels">
+    <section>
+      <h2>Posted transfers by account</h2>
+      <p>Each payment leaves one account and enters another.</p>
+      @for (a of result.accounts; track a.id) {
+        <div class="pair">
+          <strong>{{a.name}}</strong>
+          <div class="flow"><span>Sent</span><div class="track"><div [style.width.%]="100*a.outgoing/result.max"></div></div><b>{{money(a.outgoing)}}</b></div>
+          <div class="flow credit"><span>Received</span><div class="track"><div [style.width.%]="100*a.incoming/result.max"></div></div><b>{{money(a.incoming)}}</b></div>
+        </div>
+      }
+    </section>
+    <section>
+      <small>ALL DATES</small>
+      <h2>Awaiting review <em>{{result.pending.length}}</em></h2>
+      <p>{{money(result.awaiting)}} pending · {{result.flagged.length}} flagged</p>
+      @for (t of result.pending; track t.id) {
+        <button class="ticket" (click)="inspect.emit(t)">
+          <strong>{{t.order.memo}}</strong><b>{{money(t.order.amount)}}</b>
+          <span>{{t.flags.join(' · ') || 'Standard review'}}</span><span>{{maker?'View':'Review'}} ›</span>
+        </button>
+      } @empty {<p class="empty">No transfers are waiting for review.</p>}
+    </section>
+  </div>
+</div>

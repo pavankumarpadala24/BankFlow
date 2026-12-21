@@ -1,0 +1,12 @@
+# Use the existing Phase 3 API as the only data source.
+services:
+  web:
+    build: ./frontend
+    ports:
+      - "127.0.0.1:8083:80"
+    networks:
+      - bankflow3
+networks:
+  bankflow3:
+    external: true
+    name: bankflow3_default

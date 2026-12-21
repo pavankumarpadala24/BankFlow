@@ -1,0 +1,9 @@
+{
+  "version":1,"cli":{"analytics":false},
+  "projects":{"bankflow":{"projectType":"application","root":"","sourceRoot":"src","architect":{
+    "build":{"builder":"@angular/build:application","options":{
+      "outputPath":"dist/bankflow","index":"src/index.html","browser":"src/main.ts",
+      "tsConfig":"tsconfig.json","polyfills":["zone.js"],"styles":["src/styles.css"]
+    }}
+  }}}
+}

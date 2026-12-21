@@ -1,0 +1,36 @@
+import assert from 'node:assert/strict';
+import {stripTypeScriptTypes} from 'node:module';
+import {readFileSync} from 'node:fs';
+const src=readFileSync('frontend/src/analytics.ts','utf8');
+const {summarize}=await import('data:text/javascript;base64,'+Buffer.from(stripTypeScriptTypes(src)).toString('base64'));
+const snapshot={accounts:[4101,4102,4103].map((id)=>({id,name:String(id)})),transfers:[],events:[]};
+const now=Date.parse('2026-12-21T12:18:00+05:30');
+assert.equal(summarize(snapshot,7,now).minutes,null);
+function payment(source,destination,amount,status,waiting,flags=[]){
+  const created='2026-12-20T18:29:00Z';
+  const id=String(snapshot.transfers.length);
+  snapshot.transfers.push({order:{source,destination,amount},flags,id,status,created});
+  snapshot.events.push({transfer:id,time:created,action:'SUBMITTED'});
+  if(status!=='PENDING')snapshot.events.push({transfer:id,time:new Date(Date.parse(created)+waiting*60000).toISOString(),action:status});
+}
+payment(4101,4102,1000000,'POSTED',1);
+payment(4101,4102,4250000,'POSTED',2);
+payment(4103,4101,12000000,'POSTED',3,['High value']);
+payment(4101,4102,15000000,'PENDING',0,['High value']);
+const a=summarize(snapshot,1,now);
+assert.equal(a.posted,3);
+assert.equal(a.volume,17250000);
+assert.equal(a.awaiting,15000000);
+assert.equal(a.minutes,2);
+assert.equal(a.flagged.length,1);
+assert.deepEqual(a.accounts.map(x=>x.incoming),[12000000,5250000,0]);
+assert.deepEqual(a.accounts.map(x=>x.outgoing),[5250000,0,12000000]);
+payment(4101,4102,15000000,'REJECTED',0);
+assert.equal(summarize(snapshot,1,now).rejected,0);
+assert.equal(summarize(snapshot,7,now).rejected,1);
+const next=now+7*86400000;
+assert.equal(summarize(snapshot,7,next).volume,0);
+assert.equal(summarize(snapshot,7,next).pending.length,1);
+assert.equal(summarize(snapshot,30,next).volume,a.volume);
+assert.equal(summarize(snapshot,0,next).volume,a.volume);
+console.log('Analytics passed: posted totals, incoming/outgoing, pending exclusions, review times, IST boundaries and reporting periods.');

@@ -1,0 +1,111 @@
+<header [attr.inert]="dialog ? '' : null"><div class="wrap bar">
+  <div class="brand"><i></i>BankFlow</div>
+  <nav><button [class.active]="!audit && !analytics" (click)="navigate(false)">Transfers</button>
+    <button [class.active]="audit" (click)="navigate(true)">Audit log</button>
+    <button [class.active]="analytics" (click)="navigate(false,true)">Analytics</button></nav>
+  <div class="user"><span class="demo">Sandbox</span>
+    <strong>{{maker?'Maya · Maker':'Ravi · Checker'}}</strong>
+    <button (click)="logout()" [disabled]="busy">Sign out</button>
+  </div>
+</div></header>
+<main class="wrap" [attr.inert]="dialog ? '' : null">
+  <div class="heading"><div><small>PAYMENT OPERATIONS</small>
+    <h1>{{analytics?'Analytics':audit?'Audit log':'Transfers'}}</h1></div>
+    <div class="tools"><button class="refresh" (click)="refresh()" [disabled]="busy" aria-label="Refresh" title="Refresh">↻</button>
+      @if (!audit && !analytics && maker) {<button class="primary" (click)="open()" [disabled]="busy || !data.accounts.length">＋ New transfer</button>}
+    </div>
+  </div>
+  @if (notice) {<p class="success" role="status">{{notice}}</p>}
+  @if (error && !dialog) {<p class="error" role="alert">{{error}}</p>}
+  @if (analytics) {
+    <payment-insights [data]="data" [maker]="maker" (inspect)="open($event)"></payment-insights>
+  } @else if (!audit) {
+    <div class="cards">
+      @for (a of data.accounts; track a.id) {
+        <article><div class="between"><strong>{{a.name}}</strong><span>•• {{a.id}}</span></div>
+          <b>{{money(a.balance)}}</b><span>Available balance</span>
+          <div class="allowance"><div class="meter"><div [style.width.%]="100*(1-data.remaining[a.id]/data.dailyCap)"></div></div>
+          <span>{{money(data.remaining[a.id])}} left to send today</span></div>
+        </article>
+      }
+    </div>
+    @if (data.accounts.length) {
+      <div class="policy">
+        <div><strong>Daily limit · {{money(data.dailyCap)}} per account</strong>
+          <p>Resets at midnight IST. Review flags apply at {{money(data.highValue)}} or on the third request from one account in 10 minutes.</p>
+        </div>
+        @if (alerts) {<button class="alert-link" (click)="filter='Flagged'">{{alerts}} flagged pending ›</button>}
+      </div>
+    }
+    <section>
+      <div class="sub"><h2>Transfer activity <em>{{pending}} pending</em></h2>
+        <div class="filter">@for (s of statuses; track s) {
+          <button [class.chosen]="filter===s" (click)="filter=s">{{s}}</button>
+        }</div>
+      </div>
+      <div class="scroll"><table>
+        <thead><tr><th>Reference</th><th>From → To</th><th>Amount</th><th>Status</th><th></th></tr></thead>
+        <tbody>@for (t of rows; track t.id) {
+          <tr><td><strong>{{t.order.memo}}</strong><span>{{ref(t.id)}} · {{date(t.created)}}</span>
+              @for (flag of t.flags; track flag) {<span class="flag">{{flag}}</span>}
+            </td>
+            <td>{{account(t.order.source)}} → {{account(t.order.destination)}}</td>
+            <td><strong>{{money(t.order.amount)}}</strong></td>
+            <td><mark [class]="t.status">{{t.status}}</mark></td>
+            <td><button class="link" [disabled]="busy" (click)="open(t)">{{!maker && t.status==='PENDING'?'Review':'View'}} ›</button></td></tr>
+        } @empty {<tr><td colspan="5" class="empty">{{busy?'Loading…':'No transfers in this view.'}}</td></tr>}
+        </tbody>
+      </table></div>
+    </section>
+    <aside>{{maker?'Submit a transfer, then sign out. A checker can review the pending request.':'Review a pending transfer to approve or reject it. Balances change only on approval.'}}</aside>
+  } @else {
+    <section><div class="scroll"><table><thead><tr><th>Time</th><th>Reference</th><th>Actor</th><th>Event</th></tr></thead>
+      <tbody>@for (e of data.events; track $index) {
+        <tr><td>{{date(e.time)}}</td><td><strong>{{label(e.transfer)}}</strong><span>{{ref(e.transfer)}}</span>
+          @if (e.action!=='SUBMITTED' && review(e.transfer)) {<span class="review-note">{{review(e.transfer)}}</span>}
+          </td>
+          <td>{{e.actor==='maya'?'Maya · Maker':'Ravi · Checker'}}</td><td><mark [class]="e.action">{{e.action}}</mark></td></tr>
+      }</tbody>
+    </table></div></section>
+  }
+  <footer>BankFlow sandbox · Fictional accounts and simulated funds only</footer>
+</main>
+@if (dialog) {
+  <div class="shade"><div role="dialog" aria-modal="true" aria-labelledby="title" class="modal">
+    <div class="between"><h2 id="title">{{selected?'Transfer details':'New transfer'}}</h2><button (click)="close()" [disabled]="busy" aria-label="Close">×</button></div>
+    @if (selected; as t) {
+      <div class="detail"><small>{{ref(t.id)}} · {{t.status}}</small>
+        <h1>{{money(t.order.amount)}}</h1><strong>{{t.order.memo}}</strong>
+        <p>{{account(t.order.source)}} → {{account(t.order.destination)}}</p><span>Submitted by {{t.maker}} · {{date(t.created)}}</span>
+      </div>
+      @if (t.flags.length) {
+        <div class="review-info">
+          <strong>{{t.flags.join(' · ')}}</strong>
+          @if (t.order.amount>=data.highValue) {<p>Amount meets the {{money(data.highValue)}} review threshold.</p>}
+          @if (t.rapid) {<p>At least three requests from this account within 10 minutes.</p>}
+        </div>
+      }
+      @if (t.reviewNote) {<p class="review-note"><strong>Checker note</strong><br>{{t.reviewNote}}</p>}
+      @if (!maker && t.status==='PENDING') {
+        <label>Review note {{t.flags.length?'(required, 8–240 characters)':'(optional)'}}
+          <textarea rows="2" maxlength="240" name="note" [(ngModel)]="note" placeholder="What did you check?"></textarea>
+        </label>
+        @if (noteNeeded) {<span class="note-hint" aria-live="polite">Enter {{8-note.trim().length}} more character{{note.trim().length===7?'':'s'}} to enable both decisions.</span>}
+        <p>Approving moves funds immediately. This decision is final.</p>
+        <div class="tools"><button class="danger" [disabled]="busy || noteNeeded" (click)="send('REJECT')">Reject</button>
+          <button class="primary" [disabled]="busy || noteNeeded" (click)="send('APPROVE')">Approve transfer</button></div>
+      } @else if (t.status==='PENDING') {<p>Awaiting review by a checker.</p>}
+    } @else {
+      <form (ngSubmit)="send()">
+        <label>From<select name="source" [(ngModel)]="from">@for (a of data.accounts; track a.id) {<option [ngValue]="a.id">{{a.name}} · {{money(a.balance)}}</option>}</select></label>
+        <label>To<select name="destination" [(ngModel)]="to">@for (a of data.accounts; track a.id) {<option [ngValue]="a.id">{{a.name}}</option>}</select></label>
+        <label>Amount (INR)<input name="amount" inputmode="decimal" [(ngModel)]="amount" placeholder="0.00"></label>
+        <label>Reference<input name="memo" [(ngModel)]="memo" maxlength="80" placeholder="e.g. December payroll"></label>
+        <p>{{money(data.remaining[from])}} left to send today. Funds move only after approval.</p>
+        @if (high) {<p class="review-info">High value · The checker must record a review note.</p>}
+        <button class="primary" [disabled]="busy">Submit for review</button>
+      </form>
+    }
+    @if (error) {<p class="error" role="alert">{{error}}</p>}
+  </div></div>
+}

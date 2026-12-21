@@ -1,0 +1,31 @@
+# Credentials and local ledgers
+.env
+.env.*
+!.env.example
+phase[0-9].*
+*.dump
+*.sql.gz
+*.pem
+*.key
+*.p12
+*.jks
+*.log
+pgdata/
+# Build and test output
+node_modules/
+target/
+dist/
+.angular/
+*.class
+__pycache__/
+*.pyc
+.venv/
+/desktop.png
+/mobile.png
+playwright-report/
+test-results/
+# Editor and macOS files
+.idea/
+.vscode/
+.DS_Store
+._*

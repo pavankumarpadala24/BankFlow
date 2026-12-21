@@ -1,0 +1,27 @@
+name: BankFlow checks
+on: [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: node scripts/check-session.mjs && node scripts/check-analytics.mjs
+      - run: bash start.sh --fresh
+      - run: python3 -m venv .venv && .venv/bin/pip install playwright && .venv/bin/playwright install --with-deps chromium
+      - run: |
+          set -a
+          source .env
+          set +a
+          python3 scripts/verify.py
+          .venv/bin/python scripts/test-ui.py
+          python3 scripts/integration.py
+      - if: failure()
+        run: docker compose -p bankflow4 logs --tail 100
+      - if: always()
+        run: docker compose -p bankflow4 down -v

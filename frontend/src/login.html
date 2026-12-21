@@ -1,0 +1,31 @@
+@if (session.current) {
+  <transfer-desk></transfer-desk>
+} @else {
+  <main class="login-page">
+    <div class="sign-in">
+      <section class="welcome">
+        <div class="brand"><i></i>BankFlow</div>
+        <div class="intro">
+          <small>PAYMENT OPERATIONS</small>
+          <h1>Transfer desk</h1>
+          <p>Submit payments, review requests and follow each transfer from submission to approval.</p>
+        </div>
+        <div class="roles"><b>01</b> Maya · Maker <strong>Creates transfers</strong></div>
+        <div class="roles"><b>02</b> Ravi · Checker <strong>Reviews transfers</strong></div>
+      </section>
+      <section class="login-form">
+        <small>LOCAL SANDBOX</small>
+        <h2>Sign in</h2>
+        <p>Use your BankFlow demo credentials.</p>
+        <form (ngSubmit)="login()">
+          <label>Username<input name="username" placeholder="maya or ravi" autocomplete="username" autocapitalize="none" required maxlength="64" [(ngModel)]="username"></label>
+          <label>Password<input type="password" name="password" autocomplete="current-password" required maxlength="72" [(ngModel)]="password"></label>
+          @if (error) {<p class="error" role="alert">{{error}}</p>}
+          <button class="primary" [disabled]="busy || !username.trim() || !password">{{busy?'Signing in…':'Sign in'}}</button>
+        </form>
+        <p class="hint">Sessions last 15 minutes. Refreshing the page signs you out.</p>
+      </section>
+    </div>
+    <footer>Fictional accounts · Simulated funds only</footer>
+  </main>
+}

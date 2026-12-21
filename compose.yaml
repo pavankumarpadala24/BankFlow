@@ -1,0 +1,30 @@
+services:
+  db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: bankflow
+      POSTGRES_USER: bankflow
+      POSTGRES_PASSWORD: local-only
+    volumes:
+      - ledger:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL","pg_isready -U bankflow -d bankflow"]
+      interval: 3s
+      timeout: 4s
+      retries: 30
+  api:
+    build: ./backend
+    environment:
+      MAKER_PASSWORD: ${MAKER_PASSWORD:?Run bash start.sh first}
+      CHECKER_PASSWORD: ${CHECKER_PASSWORD:?Run bash start.sh first}
+    depends_on:
+      db:
+        condition: service_healthy
+  ui:
+    build: ./frontend
+    depends_on:
+      - api
+    ports:
+      - "127.0.0.1:8083:80"
+volumes:
+  ledger:
