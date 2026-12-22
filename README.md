@@ -1,55 +1,72 @@
 # BankFlow
 
-**A two-person payment approval sandbox built with Java 17, Spring Boot, Angular and PostgreSQL.**
+[![BankFlow checks](https://github.com/pavankumarpadala24/BankFlow/actions/workflows/check.yml/badge.svg?branch=main)](https://github.com/pavankumarpadala24/BankFlow/actions/workflows/check.yml)
 
-One user requests an INR transfer and a second user reviews it. Approval updates both balances and records an audit event in a single database transaction. Rejection keeps the money in the source account and preserves the reviewer's decision.
+**BankFlow is a full-stack banking sandbox for two-person payment approvals.** A maker requests an INR transfer. A checker reviews the request, explains flagged decisions and either posts or rejects the payment. Both users can follow the money through account balances, the audit log and the analytics dashboard.
 
-[Run locally](#run-locally) · [Architecture](docs/ARCHITECTURE.md) · [API](docs/API.md) · [Tests](#verification)
+[Skills](#skills-demonstrated) · [Quick start](#quick-start) · [Demo](#try-both-outcomes) · [Architecture](docs/ARCHITECTURE.md) · [API reference](docs/API.md) · [Testing](docs/LOCAL_SETUP.md#testing)
 
 <table>
-<tr><td width="50%"><img src="docs/images/transfers.png" alt="BankFlow transfer activity showing three posted transfers and account balances"></td><td width="50%"><img src="docs/images/analytics.png" alt="Analytics for three posted payments, one rejection and a 24 minute average review"></td></tr>
-<tr><td>Transfer history in the maker view</td><td>Review outcomes and account flows</td></tr>
+<tr>
+<td width="50%"><a href="docs/images/transfers.png"><img src="docs/images/transfers.png" alt="Transfers dashboard with account balances, daily allowances and payment history"></a></td>
+<td width="50%"><a href="docs/images/analytics.png"><img src="docs/images/analytics.png" alt="Analytics dashboard with posted amounts, review times and flows by account"></a></td>
+</tr>
+<tr><td><strong>Transfers</strong> · Review account activity and limits</td><td><strong>Analytics</strong> · Compare decisions and account flows</td></tr>
 </table>
 
-## Run locally
+The screenshots show an example session. A new database starts with three fictional accounts and two pending requests. BankFlow runs locally and has no connection to a bank or payment network.
 
-Use Docker Compose v2, Bash, OpenSSL and curl. Run from the repository root on a machine with port 8083 free.
+## Skills demonstrated
+
+| Area | What to look for in the code |
+| --- | --- |
+| Java 17 and Spring Boot 3.5 | [REST endpoints](backend/src/main/java/dev/bankflow/Api.java) own transaction boundaries. A separate [Java domain model](backend/src/main/java/dev/bankflow/Ledger.java) enforces payment rules and role checks. |
+| Authentication and authorization | [Spring Security](backend/src/main/java/dev/bankflow/BankFlow.java) checks BCrypt passwords. [Login](backend/src/main/java/dev/bankflow/Login.java) issues 15-minute JWTs with the user's role. |
+| PostgreSQL 16 and Spring JDBC | The [schema](backend/src/main/resources/schema.sql) constrains balances and events. [Database locks](backend/src/main/java/dev/bankflow/PgStore.java) coordinate duplicate requests and concurrent approvals. |
+| Angular 20 and TypeScript | A [role-aware dashboard](frontend/src/app.html) supports filtering, validation and review dialogs. The [session client](frontend/src/session.ts) handles expiry and sign-out. |
+| Data analysis | [Analytics](frontend/src/analytics.ts) joins decisions to transfers, groups flows by account and computes average review time using Indian calendar days. |
+| Docker, Nginx and CI | [Docker Compose](compose.yaml) runs the database, API and web UI. [Nginx](frontend/nginx.conf) proxies API calls. [GitHub Actions](.github/workflows/check.yml) runs Java, Node.js, Playwright and concurrent HTTP checks. |
+
+## Quick start
+
+With Git, Bash, Docker Compose v2, OpenSSL and curl installed, start Docker and run these commands with port 8083 free.
 
 ```bash
+git clone https://github.com/pavankumarpadala24/BankFlow.git
+cd BankFlow
 bash start.sh --fresh
 ```
 
-Open [BankFlow on localhost](http://localhost:8083). The first run generates two passwords in the local `.env` file. On macOS, use `open -e .env` to view them privately.
+Open [BankFlow at localhost:8083](http://localhost:8083). Read the generated passwords in the local `.env` file with a text editor. Keep this file private.
 
-| Login | Password variable | Task |
+| Username | Password variable | Role |
 | --- | --- | --- |
-| `maya` | `MAKER_PASSWORD` | Submit a transfer |
-| `ravi` | `CHECKER_PASSWORD` | Approve or reject a pending request |
+| `maya` | `MAKER_PASSWORD` | Maker · submit a transfer |
+| `ravi` | `CHECKER_PASSWORD` | Checker · approve or reject a request |
 
-Use `bash start.sh` for later starts and `docker compose -p bankflow4 down` to stop without deleting the database. The fresh option seeds an empty database and leaves existing data intact. If you are already running the shared preview, see [local setup](docs/LOCAL_SETUP.md).
+Stop with `docker compose -p bankflow4 down` and restart with `bash start.sh`. The database persists. Even `--fresh` preserves existing transfers. See [local setup](docs/LOCAL_SETUP.md) for troubleshooting and previous-version options.
 
-## Walk through a flagged payment
+## Try both outcomes
 
-1. As Maya, request ₹1,50,000 from Operations to Payroll with the reference **Vendor payment**. Check that the balances have not changed.
-2. Sign out and sign in as Ravi. Open **Flagged** and find the pending payment by its reference.
-3. Enter **Awaiting invoice verification** and reject the request. Verify the reason appears in the audit log.
-4. Open **Analytics**. The rejection count should rise by one while the posted amount stays the same.
+On a newly seeded database, the following exercise shows exactly when money moves.
 
-The screenshots show an example session with fictional funds. A new database starts with two pending requests.
+1. Sign in as **maya**. Choose **New transfer** and send ₹1,000 from Operations to Payroll with the reference **Team expenses**. Submit for review. Both balances stay unchanged.
+2. Sign out and sign in as **ravi**. Review **Team expenses** and select **Approve transfer**. Operations falls from ₹3,25,000 to ₹3,24,000. Payroll rises from ₹1,84,500 to ₹1,85,500.
+3. Select **Flagged** and review the seeded **Quarterly allocation** for ₹1,20,000. Enter **Awaiting signed allocation** and select **Reject**. The balances stay as they were after step 2.
+4. Open **Audit log** to find the maker, checker and review note. In **Analytics**, select **All time**. Expect ₹1,000 posted, one rejection and **Payroll top-up** still awaiting review.
 
-## Engineering decisions
+## Payment rules
 
-| Problem | Implementation |
-| --- | --- |
-| Duplicate submissions | A UUID identifies each request. Reusing the same key and payload returns the existing transfer. Reusing the key with a different payload returns a conflict. |
-| Competing approvals | The service locks the transfer and both accounts in a consistent order, then checks the available balance and daily allowance again. |
-| Review policy | Payments of ₹1,00,000 or more and the third request from an account in ten minutes trigger a review note requirement. The daily outgoing limit is ₹5,00,000 per source account. |
-| Role enforcement | The API uses Spring Security and a signed JWT. Server-side rules distinguish the maker from the checker. |
-| Reporting | The dashboard uses decision timestamps in India Standard Time. Only posted events count toward the posted amount. |
+- **Two-person review.** Only a checker can decide a pending request. Approval updates both balances, the transfer status and the audit history in one database transaction.
+- **Review flags.** An amount of ₹1,00,000 or more, or a third or later request from one account within ten minutes, requires a note of 8–240 characters for either decision. Flags prompt human review.
+- **Daily limit.** Each source account can send up to ₹5,00,000 per day, resetting at midnight IST. Pending requests reserve no money. Approval checks the available balance and allowance again under lock.
+- **Safe retries.** Retrying the same order with the same UUID returns the existing transfer. A changed order with that UUID returns a conflict. The API uses integer paise throughout.
+
+See [how concurrent approvals work](docs/ARCHITECTURE.md#how-a-posting-stays-consistent) and [how to retry a request](docs/API.md#submit-a-transfer).
 
 ## Verification
 
-Run the domain and client checks with a JDK and Node 24.
+Run the fast checks from the repository root with a JDK supporting Java 17 and Node.js 24.
 
 ```bash
 sh scripts/check-core.sh
@@ -57,8 +74,8 @@ node scripts/check-session.mjs
 node scripts/check-analytics.mjs
 ```
 
-With the standalone stack running, `python3 scripts/verify.py` checks the sign-in and role boundaries without moving funds. The [GitHub Actions workflow](.github/workflows/check.yml) builds the containers, runs Java tests, exercises the interface with Playwright and tests concurrent API operations on disposable data. The integration tests change the test ledger.
+With the standalone app running, `python3 scripts/verify.py` checks login, permissions and policy settings without changing the ledger. The [full test suite](docs/LOCAL_SETUP.md#testing) uses disposable data.
 
-## Scope
+## Project scope
 
-BankFlow is a local portfolio application with simulated payments. It does not connect to financial institutions. Flags are review prompts and do not establish fraud. For design limits and future work, see [architecture notes](docs/ARCHITECTURE.md#scope-and-trade-offs).
+BankFlow is a portfolio project for studying payment workflows. It stores mutable balances and workflow events, uses local credentials and runs a single API instance. Use fictional data only. The [design notes](docs/ARCHITECTURE.md#scope-and-trade-offs) explain the accounting, session and scaling limits.

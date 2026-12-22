@@ -1,17 +1,60 @@
-# HTTP API
+# BankFlow HTTP API
 
-Base URL for the standalone local app is `http://localhost:8083/api`. Requests with a body use JSON. All routes except login require an Authorization header with the Bearer scheme. Both transfer commands require the header `X-BankFlow: 1`.
+[Project overview](../README.md) · [Local setup](LOCAL_SETUP.md) · [Architecture](ARCHITECTURE.md)
 
-| Method | Route | Role | Purpose |
+Base URL for the standalone sandbox is `http://localhost:8083/api`. Send JSON with `Content-Type: application/json` on POST requests. Use the full UUID in API calls. The short `BF-` reference is a display label.
+
+| Method | Path | Access | Result on success |
 | --- | --- | --- | --- |
-| POST | `/login` | Both | Exchange username and password for a 15-minute token |
-| GET | `/snapshot` | Both | Retrieve accounts, transfers, events, remaining allowances and thresholds |
-| POST | `/transfers` | Maker | Submit a pending request with an Idempotency-Key UUID header |
-| POST | `/transfers/{id}/decision` | Checker | Approve or reject a transfer |
+| POST | `/login` | Public | Session with a bearer token |
+| GET | `/snapshot` | Either role | Accounts, transfers, events and policy values |
+| POST | `/transfers` | Maker | Pending transfer or the existing transfer on an identical retry |
+| POST | `/transfers/{id}/decision` | Checker | Finalized transfer |
 
-## Example request
+All four routes return HTTP 200 on success. Protected routes require `Authorization: Bearer <token>`. Both transfer POSTs also require `X-BankFlow: 1`.
 
-The amount uses integer paise. The following order represents ₹1,50,000.
+## Sign in
+
+Send `username` and `password` to `POST /login`. Use the locally generated password for `maya` or `ravi`. A successful response includes `token`, `username`, `role` (`MAKER` or `CHECKER`) and `expiresAt`. The issued lifetime is 15 minutes.
+
+Run this read-only example from the repository root with Python 3. It uses the generated maker password and prints the snapshot without displaying the token. To read as the checker, change both `maya` and `MAKER_PASSWORD` to `ravi` and `CHECKER_PASSWORD`.
+
+```bash
+python3 - <<'PY'
+import json
+from pathlib import Path
+from urllib.request import ProxyHandler, Request, build_opener
+
+api = "http://127.0.0.1:8083/api"
+local = build_opener(ProxyHandler({}))
+lines = Path(".env").read_text().splitlines()
+env = dict(line.split("=", 1) for line in lines if "=" in line)
+credentials = {"username": "maya", "password": env["MAKER_PASSWORD"]}
+login = Request(api + "/login", data=json.dumps(credentials).encode(),
+                headers={"Content-Type": "application/json"})
+with local.open(login, timeout=10) as response:
+    token = json.load(response)["token"]
+snapshot = Request(api + "/snapshot", headers={"Authorization": "Bearer " + token})
+with local.open(snapshot, timeout=10) as response:
+    print(json.dumps(json.load(response), indent=2))
+PY
+```
+
+## Read a snapshot
+
+`GET /snapshot` returns the following fields in a single read-only transaction.
+
+| Field | Meaning |
+| --- | --- |
+| `accounts` | Account ID, name and balance in paise |
+| `transfers` | Newest requests first, including the original order, maker, status, creation time, rapid-activity indicator, flags and review note |
+| `events` | Newest first, with transfer UUID, actor, action and timestamp. Actions are `SUBMITTED`, `POSTED` and `REJECTED`. |
+| `remaining` | Remaining outgoing allowance in paise keyed by account ID |
+| `dailyCap`, `highValue` | Daily cap and high-value threshold in paise |
+
+## Submit a transfer
+
+For `POST /transfers`, add `Idempotency-Key: <new UUID>` and use Maya's bearer token. This example requests ₹1,50,000 from Operations to Payroll.
 
 ```json
 {
@@ -22,9 +65,15 @@ The amount uses integer paise. The following order represents ₹1,50,000.
 }
 ```
 
-Supply a fresh UUID in the `Idempotency-Key` header for each new order. If the network response is lost, retry the identical order with the same UUID. The UUID identifies the transfer for the decision call.
+Use two different existing account IDs, positive integer paise and a nonblank reference of at most 80 characters. The API rejects fractional amounts and unknown JSON fields. Both source funds and the remaining daily allowance must cover the order.
 
-## Example decision
+The returned `id` equals the UUID in the header. A new request has `status` set to `PENDING`. This example includes `High value` in `flags`. No balances change.
+
+**If the response is lost**, retry with the same maker, UUID and order. The API returns the stored transfer in its current state without creating another event. Reusing the UUID with changed order details returns 409. Generate a new UUID for a new payment.
+
+## Review a transfer
+
+Send Ravi's token and the following body to `POST /transfers/{id}/decision`, replacing `{id}` with the transfer UUID.
 
 ```json
 {
@@ -33,13 +82,20 @@ Supply a fresh UUID in the `Idempotency-Key` header for each new order. If the n
 }
 ```
 
-## Common responses
+The result is `REJECTED` and balances are unchanged. To post a pending order instead, use `APPROVE`. Approval rechecks funds and limits before posting. Either decision on a flagged order requires a trimmed note of 8–240 characters. Notes on other orders are optional and limited to 240 characters.
 
-| Status | Interpretation |
-| --- | --- |
-| 200 | Request completed or an identical submission was replayed |
-| 400 | Invalid order, invalid decision or missing required note |
-| 401 | Sign-in failed or a valid bearer token is missing |
-| 403 | This role cannot perform the requested action |
-| 404 | Unknown account or transfer |
-| 409 | Conflicting request ID, finalized transfer, insufficient funds or daily limit exceeded |
+A second decision on a finalized order returns 409. If a decision response is lost, check the transfer status and events in a new snapshot before acting again.
+
+## Error handling
+
+| Status | Example | Client action |
+| --- | --- | --- |
+| 400 | Malformed order, invalid decision or missing review note | Correct the payload and required headers. |
+| 401 | Invalid login or missing, expired or invalid token | Sign in again. |
+| 403 | Wrong role or self-review | Switch to the appropriate user. |
+| 404 | Unknown account or transfer | Check IDs against the latest snapshot. |
+| 409 | Changed order under the same UUID, finalized transfer, insufficient funds or exceeded daily cap | Refresh before retrying. Failed funds or allowance checks leave an existing request pending. |
+
+Domain errors include a JSON `message` field. Authentication and framework errors may have an empty or differently shaped body. Check the HTTP status first.
+
+See the [controller](../backend/src/main/java/dev/bankflow/Api.java), [domain rules](../backend/src/main/java/dev/bankflow/Ledger.java) and [executable HTTP checks](../scripts/integration.py).
