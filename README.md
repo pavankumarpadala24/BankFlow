@@ -6,6 +6,8 @@
 
 [Skills](#skills-demonstrated) · [Quick start](#quick-start) · [Demo](#try-both-outcomes) · [Architecture](docs/ARCHITECTURE.md) · [API reference](docs/API.md) · [Testing](docs/LOCAL_SETUP.md#testing)
 
+[BankFlow Review Lab](review-lab/README.md) is a separate Python exercise for simulated KYC, KYB and AML checks. It includes a RabbitMQ worker and a Kubernetes batch job managed with Terraform.
+
 <table>
 <tr>
 <td width="50%"><a href="docs/images/transfers.png"><img src="docs/images/transfers.png" alt="Transfers dashboard with account balances, daily allowances and payment history"></a></td>

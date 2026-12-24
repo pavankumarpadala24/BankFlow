@@ -1,0 +1,77 @@
+name: Review lab
+"on":
+  push:
+    paths:
+      - 'review-lab/**'
+      - '.github/workflows/review-lab.yml'
+  pull_request:
+    paths:
+      - 'review-lab/**'
+      - '.github/workflows/review-lab.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    working-directory: review-lab
+    shell: bash
+
+jobs:
+  python:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Run tests and compare all six decisions
+        run: |
+          python3 -m unittest -v
+          python3 review.py | diff -u example-results.jsonl -
+          python3 review.py --transfer transfer.json --applicant business
+
+  rabbitmq:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Check confirms, retries, persistence and dead letters
+        run: bash check-broker.sh
+
+  kubernetes:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: hashicorp/setup-terraform@v4
+        with:
+          terraform_wrapper: false
+      - name: Build the offline batch image and create a disposable cluster
+        run: |
+          docker build -t bankflow-review:lab .
+          kind create cluster --name bankflow-lab --wait 120s
+          kind load docker-image bankflow-review:lab --name bankflow-lab
+      - name: Validate and deploy the Job with Terraform
+        working-directory: review-lab/infra
+        run: |
+          kubectl --context kind-bankflow-lab apply --dry-run=server -f job.json
+          terraform init -input=false
+          terraform validate
+          terraform plan -input=false -out=review.tfplan
+          terraform apply -input=false review.tfplan
+      - name: Compare the Job output to the expected decisions
+        run: |
+          kubectl --context kind-bankflow-lab wait --for=condition=complete job/bankflow-review --timeout=150s
+          kubectl --context kind-bankflow-lab logs job/bankflow-review | diff -u example-results.jsonl -
+      - name: Show failed Job events
+        if: failure()
+        run: kubectl --context kind-bankflow-lab describe job/bankflow-review || true
+      - name: Remove the disposable cluster
+        if: always()
+        run: kind delete cluster --name bankflow-lab

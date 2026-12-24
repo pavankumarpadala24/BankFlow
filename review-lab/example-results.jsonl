@@ -1,0 +1,6 @@
+{"id":"T1","policy":"demo-1","priority":0,"reasons":[],"status":"CLEAR"}
+{"id":"T2","policy":"demo-1","priority":40,"reasons":["KYC_DOCUMENT_EXPIRED"],"status":"REVIEW"}
+{"id":"T3","policy":"demo-1","priority":40,"reasons":["AML_HIGH_VALUE","AML_RAPID_ACTIVITY"],"status":"REVIEW"}
+{"id":"T4","policy":"demo-1","priority":80,"reasons":["KYB_OWNERSHIP_UNVERIFIED","MOCK_WATCHLIST_MATCH"],"status":"REVIEW"}
+{"id":"T5","policy":"demo-1","priority":100,"reasons":["AML_HIGH_VALUE","AML_RAPID_ACTIVITY","KYB_REGISTRATION_INACTIVE","MOCK_WATCHLIST_MATCH"],"status":"REVIEW"}
+{"id":"T6","policy":"demo-1","priority":0,"reasons":[],"status":"CLEAR"}

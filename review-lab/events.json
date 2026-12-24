@@ -1,0 +1,8 @@
+[
+  {"id":"T1","applicant":"individual","paise":100000,"rapid":false},
+  {"id":"T2","applicant":"expired","paise":100000,"rapid":false},
+  {"id":"T3","applicant":"business","paise":10000000,"rapid":true},
+  {"id":"T4","applicant":"unclear","paise":150000,"rapid":false},
+  {"id":"T5","applicant":"inactive","paise":15000000,"rapid":true},
+  {"id":"T6","applicant":"business","paise":50000,"rapid":false}
+]
