@@ -34,3 +34,7 @@ test-results/
 .bankflow-secure/
 
 .bankflow-secure.tmp.*/
+
+# Kubernetes lab credentials
+.bankflow-kube/
+.bankflow-kube.tmp.*/

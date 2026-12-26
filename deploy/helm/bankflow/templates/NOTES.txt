@@ -1,0 +1,4 @@
+Development lab only, no public load balancer.
+kubectl -n {{ .Release.Namespace }} port-forward svc/{{ .Release.Name }}-ui 18443:443
+Use the generated CA to verify https://127.0.0.1:18443.
+PostgreSQL is single-instance; its PVC is retained on normal uninstall.

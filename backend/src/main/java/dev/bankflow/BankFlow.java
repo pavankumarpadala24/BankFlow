@@ -72,6 +72,7 @@ public class BankFlow {
             .csrf(c -> c.ignoringRequestMatchers("/api/**"))
             .authorizeHttpRequests(a -> a
                 .requestMatchers(HttpMethod.POST, "/api/login").permitAll()
+                .requestMatchers(HttpMethod.GET, "/actuator/health/liveness", "/actuator/health/readiness").permitAll()
                 .requestMatchers("/api/**").authenticated().anyRequest().denyAll())
             .oauth2ResourceServer(o -> o.jwt(Customizer.withDefaults())).build();
     }

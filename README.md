@@ -31,6 +31,10 @@ The screenshots show an example session. A new database starts with three fictio
 
 See [verified TLS, mounted secrets, SQL plans and comparative k6 tests](docs/SECURITY_PERFORMANCE.md).
 
+## Kubernetes and Helm lab (optional)
+
+See [Kubernetes/Helm deployment, rollout and PVC reliability drills](docs/KUBERNETES.md).
+
 ## Reliability lab (optional)
 
 A separate Docker Compose stack runs two Spring Boot APIs behind Nginx, with
