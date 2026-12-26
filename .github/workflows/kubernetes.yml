@@ -61,5 +61,6 @@ jobs:
         run: |
           kubectl --context kind-bankflow-lab -n bankflow-lab get pods,pvc -o wide || true
           kubectl --context kind-bankflow-lab -n bankflow-lab get events --sort-by=.lastTimestamp | tail -50 || true
+          kubectl --context kind-bankflow-lab -n bankflow-lab logs deployment/bankflow-ui --tail=60 || true
           kubectl --context kind-bankflow-lab -n bankflow-lab logs deployment/bankflow-api --tail=60 || true
           kubectl --context kind-bankflow-lab -n bankflow-lab logs statefulset/bankflow-db --tail=40 || true

@@ -62,11 +62,6 @@ spec:
       imagePullSecrets:
         {{- toYaml . | nindent 8 }}
       {{- end }}
-      initContainers:
-        # Resolve the API Service before Nginx parses the upstream.
-        - name: wait-api-dns
-          image: {{ .Values.database.image | quote }}
-          command: ["sh", "-ec", "until nslookup {{ .Release.Name }}-api; do sleep 2; done"]
       containers:
         - name: ui
           image: {{ .Values.ui.image | quote }}
