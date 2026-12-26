@@ -10,6 +10,8 @@ jobs:
     timeout-minutes: 35
     steps:
       - uses: actions/checkout@v4
+      - name: Strict X.509 certificate renewal regression
+        run: bash scripts/test-secure-certificates.sh
       - name: Start verified-TLS lab
         run: bash scripts/start-secure.sh
       - name: Verify certificates, encrypted DB connections and secret mounts

@@ -14,6 +14,8 @@ PRIVATE = ROOT / ".bankflow-secure"
 BASE = "https://127.0.0.1:8443"
 LAB = ["docker", "compose", "-f", "compose.secure.yml", "-p", "bankflow-secure"]
 CONTEXT = ssl.create_default_context(cafile=str(PRIVATE / "ca.crt"))
+# Enforce modern X.509 validation even on Python versions that do not default to it.
+CONTEXT.verify_flags |= ssl.VERIFY_X509_STRICT
 
 def request(path, body=None, token=None, context=CONTEXT):
     headers = {"Content-Type":"application/json"}

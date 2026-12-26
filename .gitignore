@@ -32,3 +32,5 @@ test-results/
 
 # Secure local lab certificates and mounted credentials
 .bankflow-secure/
+
+.bankflow-secure.tmp.*/

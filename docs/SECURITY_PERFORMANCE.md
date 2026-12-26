@@ -38,7 +38,22 @@ the directory.
 
 This is file-based local secret management, not an external managed vault,
 rotation service, encrypted-at-rest storage or production PKI. Certificates
-expire after 30 days; create a new isolated lab deliberately when renewing.
+expire after 30 days. For expired certificates or older certificates rejected
+by stricter Python/OpenSSL validation (for example, missing Authority Key
+Identifier), reissue the two leaf certificates under the existing local CA:
+
+```bash
+docker compose -f compose.secure.yml -p bankflow-secure down
+bash scripts/prepare-secure.sh --renew-certificates
+bash scripts/start-secure.sh
+python3 scripts/secure-check.py
+```
+
+Do not add `-v` to the stop command: the database volumes must be retained.
+The renewal preserves the CA, all private keys, the login passwords, database
+passwords and JWT secret. If the CA itself has expired, arrange a separate CA
+rotation; leaf renewal cannot fix an expired CA. Strict X.509 verification
+remains enabled.
 No production banking data or deployment is involved.
 
 Stop the secure project (data retained):
