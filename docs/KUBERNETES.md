@@ -108,7 +108,8 @@ After updating the repo, ensure the existing Helm release is healthy and run:
 bash scripts/prepare-hpa.sh kind-bankflow-lab
 helm --kube-context kind-bankflow-lab -n bankflow-lab upgrade bankflow \
   deploy/helm/bankflow --reuse-values --wait --timeout 5m \
-  --set autoscaling.enabled=true --set autoscaling.targetCPUUtilizationPercentage=25 \
+  --set autoscaling.enabled=true --set autoscaling.minReplicas=2 --set autoscaling.maxReplicas=4 \
+  --set autoscaling.targetCPUUtilizationPercentage=25 \
   --set autoscaling.scaleDownStabilizationSeconds=30
 kubectl --context kind-bankflow-lab -n bankflow-lab get hpa
 python3 scripts/kubernetes-hpa-check.py --context kind-bankflow-lab

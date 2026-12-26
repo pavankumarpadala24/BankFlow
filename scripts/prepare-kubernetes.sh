@@ -7,9 +7,10 @@ context=${1:?Usage: bash scripts/prepare-kubernetes.sh EXPLICIT_KUBE_CONTEXT}
 namespace=bankflow-lab
 k=(kubectl --context "$context")
 "${k[@]}" get --raw /readyz >/dev/null
-dir=.bankflow-kube
+dir=${BANKFLOW_KUBE_PRIVATE_DIR:-.bankflow-kube}
+case "$dir" in .bankflow-kube|.bankflow-gitops) ;; *) echo "Unexpected private directory" >&2; exit 2;; esac
 if [[ ! -d "$dir" ]]; then
-  work=$(mktemp -d .bankflow-kube.tmp.XXXXXXXX)
+  work=$(mktemp -d "${dir}.tmp.XXXXXXXX")
   trap 'rm -rf "$work"' EXIT
   mkdir "$work/scripts"
   cp scripts/prepare-secure.sh "$work/scripts/"
@@ -36,11 +37,11 @@ fi
 # Fail if an existing secret belongs to a different local lab; no secret output.
 "${k[@]}" -n "$namespace" get secret bankflow-lab-credentials bankflow-lab-tls -o json | python3 -c '
 import base64, json, pathlib, sys
-root = pathlib.Path(".bankflow-kube")
+root = pathlib.Path(sys.argv[1])
 expected = {"bankflow-lab-credentials":{"MAKER_PASSWORD":"maker","CHECKER_PASSWORD":"checker","BANKFLOW_JWT_SECRET":"jwt","spring.datasource.password":"db_password"}, "bankflow-lab-tls":{"tls.crt":"web.crt","tls.key":"web.key"}}
 for item in json.load(sys.stdin)["items"]:
     for key, name in expected[item["metadata"]["name"]].items():
         if base64.b64decode(item["data"][key]) != (root / name).read_bytes():
             sys.exit("Existing Kubernetes secret does not match private lab files. Stop; inspect before intentional rotation.")
 print("PASS: TLS and application secret mounts prepared without printing credentials.")
-'
+' "$dir"

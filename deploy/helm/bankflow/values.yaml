@@ -32,3 +32,7 @@ autoscaling:
   maxReplicas: 4
   targetCPUUtilizationPercentage: 50
   scaleDownStabilizationSeconds: 60
+# Opt-in only, using the instrumented image with an internal OTLP endpoint.
+observability:
+  enabled: false
+  endpoint: http://otel-collector.bankflow-observability.svc.cluster.local:4318

@@ -113,3 +113,7 @@ BankFlow is a portfolio project for studying payment workflows. It stores mutabl
 ## Vault-backed secrets lab
 
 See [Local Vault integration](docs/VAULT.md) for TLS Vault, scoped AppRole, KV v2, Agent rendering and persistence verification.
+
+## GitOps, DevSecOps and distributed tracing
+
+See [Argo CD, Trivy and OpenTelemetry/Jaeger](docs/GITOPS_DEVSECOPS_TRACING.md) for the dedicated kind lab, commit-pinned reconciliation, trace correlation and actual security audit.

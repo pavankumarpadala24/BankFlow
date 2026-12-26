@@ -42,3 +42,8 @@ test-results/
 # Vault lab operator material, certificates and scoped bootstrap credentials
 .bankflow-vault/
 .bankflow-vault.tmp.*/
+
+# Dedicated GitOps cluster credentials
+.bankflow-gitops/
+.bankflow-gitops.tmp.*/
+.bankflow-gitops-kubeconfig
