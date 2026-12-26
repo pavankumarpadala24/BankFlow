@@ -27,6 +27,10 @@ The screenshots show an example session. A new database starts with three fictio
 | Data analysis | [Analytics](frontend/src/analytics.ts) joins decisions to transfers, groups flows by account and computes average review time using Indian calendar days. |
 | Docker, Nginx and CI | [Docker Compose](compose.yaml) runs the database, API and web UI. [Nginx](frontend/nginx.conf) proxies API calls. [GitHub Actions](.github/workflows/check.yml) runs Java, Node.js, Playwright and concurrent HTTP checks. |
 
+## Security and performance lab (optional)
+
+See [verified TLS, mounted secrets, SQL plans and comparative k6 tests](docs/SECURITY_PERFORMANCE.md).
+
 ## Reliability lab (optional)
 
 A separate Docker Compose stack runs two Spring Boot APIs behind Nginx, with

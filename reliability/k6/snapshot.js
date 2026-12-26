@@ -1,6 +1,9 @@
 import http from 'k6/http';
 import { check, fail } from 'k6';
 import exec from 'k6/execution';
+import { Counter } from 'k6/metrics';
+const readsA = new Counter('replica_a_reads');
+const readsB = new Counter('replica_b_reads');
 
 // Run only against the disposable local reliability stack, never a real bank.
 const base = __ENV.BANKFLOW_URL || 'http://127.0.0.1:8084';
@@ -14,8 +17,8 @@ export const options = {
       rate: Number(__ENV.BANKFLOW_RATE || 20),
       timeUnit: '1s',
       duration: __ENV.BANKFLOW_DURATION || '20s',
-      preAllocatedVUs: 8,
-      maxVUs: 30,
+      preAllocatedVUs: Number(__ENV.BANKFLOW_PREALLOCATED_VUS || 8),
+      maxVUs: Number(__ENV.BANKFLOW_MAX_VUS || 30),
     },
   },
   thresholds: {
@@ -45,12 +48,14 @@ export default function ({ token }) {
     tags: { endpoint: 'snapshot' },
     timeout: '10s',
   });
+  const header = Object.keys(r.headers).find(h => h.toLowerCase() === 'x-bankflow-instance');
+  const instance = r.headers[header];
+  readsA.add(instance === 'api-a' ? 1 : 0);
+  readsB.add(instance === 'api-b' ? 1 : 0);
   check(r, {
     'snapshot 200': res => res.status === 200,
-    'known replica': res => {
-      const header = Object.keys(res.headers).find(h => h.toLowerCase() === 'x-bankflow-instance');
-      return ['api-a','api-b'].includes(res.headers[header]);
-    },
+    'known replica': () => ['api-a','api-b'].includes(instance)
+      && (!__ENV.BANKFLOW_EXPECT_REPLICA || instance === __ENV.BANKFLOW_EXPECT_REPLICA),
     'ledger shape': res => {
       try { return Array.isArray(res.json('accounts')) && Array.isArray(res.json('transfers')); }
       catch (_) { return false; }

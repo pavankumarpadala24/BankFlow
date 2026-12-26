@@ -29,3 +29,6 @@ test-results/
 .vscode/
 .DS_Store
 ._*
+
+# Secure local lab certificates and mounted credentials
+.bankflow-secure/
