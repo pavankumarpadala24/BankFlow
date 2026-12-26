@@ -73,6 +73,32 @@ def main():
     short=revision[:12]
     images=[f"bankflow-api:gitops-{short}",f"bankflow-ui:gitops-{short}"]
     findings=[]
+    completed=[]
+    OUT.mkdir(parents=True,exist_ok=True)
+    def save_report():
+        counts=Counter(f"{f['kind']}:{f['severity']}" for f in findings)
+        blocked=violations(findings)
+        complete=len(completed)==4
+        policy="INCOMPLETE" if not complete else ("FAIL" if blocked else "PASS")
+        report={"revision":revision,"scanned_images":images,"completed_scans":completed,
+                "scan_complete":complete,"configuration_scan":"rendered chart, telemetry manifests and Dockerfiles",
+                "tracked_source_secret_scan":"tracked-source" in completed,
+                "counts":dict(sorted(counts.items())),"policy_passed":None if not complete else not blocked,
+                "policy_violation_count":len(blocked),"findings":findings}
+        (OUT/"report.json").write_text(json.dumps(report,indent=2)+"\n")
+        lines=["# BankFlow Trivy security report","",f"Commit: {revision}","",f"Policy result: **{policy}**",
+               f"Completed scans: {len(completed)}/4",f"Policy violations so far: {len(blocked)}","",
+               "| Finding class | Count |","|---|---:|"]
+        lines.extend(f"| {key} | {count} |" for key,count in sorted(counts.items()))
+        if not counts:
+            lines.append("| No findings in completed scans/severities | 0 |")
+        lines.extend(["","See report.json for individual findings (secret values are never included).",
+                      "Image scan covers HIGH/CRITICAL vulnerabilities; config scan covers HIGH/CRITICAL misconfigurations.",
+                      "Policy blocks fixable CRITICAL vulnerabilities, HIGH/CRITICAL config findings, and any detected secret.",
+                      "Audit mode reports vulnerability/config failures without pretending the security gate passed."])
+        (OUT/"summary.md").write_text("\n".join(lines)+"\n")
+        return counts,blocked
+    save_report()
     with tempfile.TemporaryDirectory(prefix="bankflow-trivy-") as directory:
         tmp=Path(directory)
         source=tmp/"source"
@@ -95,25 +121,16 @@ def main():
             command(["docker","image","inspect",image],stdout=subprocess.DEVNULL)
             findings+=summarize(scan(["image","--image-src","docker","--scanners","vuln",
                                      "--severity","HIGH,CRITICAL",image],tmp/f"image-{index}.json"),"image",image)
+            completed.append(image)
+            save_report()
         findings+=summarize(scan(["config","--severity","HIGH,CRITICAL",str(iac)],tmp/"config.json"),"config","rendered-kubernetes-and-dockerfiles")
-        findings+=summarize(scan(["fs","--scanners","secret",str(source)],tmp/"secret.json"),"secret","tracked-source")
-    counts=Counter(f"{f['kind']}:{f['severity']}" for f in findings)
-    blocked=violations(findings)
-    report={"revision":revision,"scanned_images":images,"configuration_scan":"rendered chart, telemetry manifests and Dockerfiles",
-            "tracked_source_secret_scan":True,"counts":dict(sorted(counts.items())),
-            "policy_passed":not blocked,"policy_violation_count":len(blocked),"findings":findings}
-    OUT.mkdir(parents=True,exist_ok=True)
-    (OUT/"report.json").write_text(json.dumps(report,indent=2)+"\n")
-    lines=["# BankFlow Trivy security report","",f"Commit: {revision}","",f"Policy result: **{'PASS' if not blocked else 'FAIL'}**",
-           f"Policy violations: {len(blocked)}","", "| Finding class | Count |","|---|---:|"]
-    lines.extend(f"| {key} | {count} |" for key,count in sorted(counts.items()))
-    if not counts:
-        lines.append("| No findings in selected scans/severities | 0 |")
-    lines.extend(["","See report.json for individual findings (secret values are never included).",
-                  "Image scan covers HIGH/CRITICAL vulnerabilities; config scan covers HIGH/CRITICAL misconfigurations.",
-                  "Policy blocks fixable CRITICAL vulnerabilities, HIGH/CRITICAL config findings, and any detected secret.",
-                  "Audit mode reports vulnerability/config failures without pretending the security gate passed."])
-    (OUT/"summary.md").write_text("\n".join(lines)+"\n")
+        completed.append("rendered-iac")
+        save_report()
+        # The source phase is secret-only. Do not resolve remote Maven packages:
+        # the actual Java dependency vulnerabilities are scanned in the built image.
+        findings+=summarize(scan(["fs","--scanners","secret","--offline-scan",str(source)],tmp/"secret.json"),"secret","tracked-source")
+        completed.append("tracked-source")
+    counts,blocked=save_report()
     print("PASS: Trivy completed both image scans, rendered IaC scan and tracked-source secret scan",flush=True)
     print("Trivy finding counts:",dict(counts),flush=True)
     print(f"Security policy: {'PASS' if not blocked else 'FAIL'} ({len(blocked)} violations); report test-results/trivy/report.json",flush=True)
