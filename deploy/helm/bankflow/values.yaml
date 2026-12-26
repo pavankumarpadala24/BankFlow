@@ -25,3 +25,10 @@ tlsSecret: bankflow-lab-tls
 imagePullSecrets: []
 networkPolicy:
   enabled: true
+# Optional; default retains manual two-replica deployment.
+autoscaling:
+  enabled: false
+  minReplicas: 2
+  maxReplicas: 4
+  targetCPUUtilizationPercentage: 50
+  scaleDownStabilizationSeconds: 60

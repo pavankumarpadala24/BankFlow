@@ -19,7 +19,9 @@ metadata:
   labels:
     {{- include "bankflow.labels" . | nindent 4 }}
 spec:
+  {{- if not .Values.autoscaling.enabled }}
   replicas: {{ .Values.api.replicas }}
+  {{- end }}
   minReadySeconds: 3
   strategy:
     type: RollingUpdate
@@ -107,7 +109,7 @@ spec:
               - {key: BANKFLOW_JWT_SECRET, path: BANKFLOW_JWT_SECRET}
               - {key: spring.datasource.password, path: spring.datasource.password}
 ---
-{{- if gt (int .Values.api.replicas) 1 }}
+{{- if or .Values.autoscaling.enabled (gt (int .Values.api.replicas) 1) }}
 apiVersion: policy/v1
 kind: PodDisruptionBudget
 metadata:

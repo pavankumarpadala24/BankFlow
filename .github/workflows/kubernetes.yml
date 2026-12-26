@@ -49,6 +49,16 @@ jobs:
         run: |
           set -o pipefail
           python3 scripts/kubernetes-smoke.py --context kind-bankflow-lab --drill | tee test-results/kubernetes/smoke.txt
+      - name: Install resource metrics for disposable kind cluster
+        run: bash scripts/prepare-hpa.sh kind-bankflow-lab
+      - name: Enable optional CPU HPA and verify automatic scale up and down
+        run: |
+          helm lint --strict deploy/helm/bankflow --set autoscaling.enabled=true
+          helm --kube-context kind-bankflow-lab -n bankflow-lab upgrade bankflow deploy/helm/bankflow --wait --timeout 5m \
+            --set autoscaling.enabled=true --set autoscaling.targetCPUUtilizationPercentage=25 \
+            --set autoscaling.scaleDownStabilizationSeconds=30
+          set -o pipefail
+          python3 scripts/kubernetes-hpa-check.py --context kind-bankflow-lab | tee test-results/kubernetes/hpa.txt
       - name: Upload measured evidence
         if: always()
         uses: actions/upload-artifact@v4
@@ -59,7 +69,9 @@ jobs:
       - name: Inspect failed workloads without secrets
         if: failure()
         run: |
-          kubectl --context kind-bankflow-lab -n bankflow-lab get pods,pvc -o wide || true
+          kubectl --context kind-bankflow-lab -n bankflow-lab get pods,pvc,hpa -o wide || true
+          kubectl --context kind-bankflow-lab -n bankflow-lab describe hpa bankflow-api || true
+          kubectl --context kind-bankflow-lab -n bankflow-lab top pods || true
           kubectl --context kind-bankflow-lab -n bankflow-lab get events --sort-by=.lastTimestamp | tail -50 || true
           kubectl --context kind-bankflow-lab -n bankflow-lab logs deployment/bankflow-ui --tail=60 || true
           kubectl --context kind-bankflow-lab -n bankflow-lab logs deployment/bankflow-api --tail=60 || true
