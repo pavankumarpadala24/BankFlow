@@ -27,6 +27,28 @@ The screenshots show an example session. A new database starts with three fictio
 | Data analysis | [Analytics](frontend/src/analytics.ts) joins decisions to transfers, groups flows by account and computes average review time using Indian calendar days. |
 | Docker, Nginx and CI | [Docker Compose](compose.yaml) runs the database, API and web UI. [Nginx](frontend/nginx.conf) proxies API calls. [GitHub Actions](.github/workflows/check.yml) runs Java, Node.js, Playwright and concurrent HTTP checks. |
 
+## Reliability lab (optional)
+
+A separate Docker Compose stack runs two Spring Boot APIs behind Nginx, with
+shared sandbox JWT signing, a PostgreSQL streaming standby, and Toxiproxy between
+the APIs and the primary. The existing single-instance setup on port 8083 remains
+available. The reliability lab uses a different project, volume set, credentials
+and loopback port (8084).
+
+- [Reliability architecture, checks and troubleshooting](docs/RELIABILITY.md)
+- [Resilience policy and unit tests](backend/src/main/java/dev/bankflow/SnapshotResilience.java)
+- [Fault-injection and replication integration checks](scripts/reliability-check.py)
+- [k6 baseline and acceptance thresholds](reliability/k6/snapshot.js)
+
+```bash
+bash scripts/start-reliability.sh
+```
+
+All results describe local synthetic transactions. See the reliability workflow
+artifacts for actual measured results; no benchmark numbers are claimed until a
+run has completed.
+
+
 ## Quick start
 
 With Git, Bash, Docker Compose v2, OpenSSL and curl installed, start Docker and run these commands with port 8083 free.

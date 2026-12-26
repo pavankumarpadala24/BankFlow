@@ -3,6 +3,8 @@ package dev.bankflow;
 import com.nimbusds.jose.jwk.source.ImmutableSecret;
 import javax.crypto.KeyGenerator;
 import javax.crypto.SecretKey;
+import javax.crypto.spec.SecretKeySpec;
+import java.util.Base64;
 import java.security.NoSuchAlgorithmException;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.SpringApplication;
@@ -40,8 +42,19 @@ public class BankFlow {
         return new ProviderManager(provider);
     }
 
-    // Single-instance sandbox. Restarting the API rotates the key and ends all sessions.
-    @Bean SecretKey signingKey() throws NoSuchAlgorithmException {
+    // Default single-instance demo rotates its key on restart. The isolated
+    // reliability lab supplies one private, generated key to both replicas.
+    @Bean SecretKey signingKey(@Value("${BANKFLOW_JWT_SECRET:}") String shared) throws NoSuchAlgorithmException {
+        if (!shared.isBlank()) {
+            byte[] bytes;
+            try { bytes = Base64.getDecoder().decode(shared); }
+            catch (IllegalArgumentException bad) {
+                throw new IllegalStateException("BANKFLOW_JWT_SECRET must be valid base64");
+            }
+            if (bytes.length != 32)
+                throw new IllegalStateException("BANKFLOW_JWT_SECRET must decode to 32 bytes");
+            return new SecretKeySpec(bytes, "HmacSHA256");
+        }
         var generator = KeyGenerator.getInstance("HmacSHA256");
         generator.init(256);
         return generator.generateKey();
