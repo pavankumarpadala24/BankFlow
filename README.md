@@ -109,3 +109,7 @@ With the standalone app running, `python3 scripts/verify.py` checks login, permi
 ## Project scope
 
 BankFlow is a portfolio project for studying payment workflows. It stores mutable balances and workflow events, uses local credentials and runs a single API instance. Use fictional data only. The [design notes](docs/ARCHITECTURE.md#scope-and-trade-offs) explain the accounting, session and scaling limits.
+
+## Vault-backed secrets lab
+
+See [Local Vault integration](docs/VAULT.md) for TLS Vault, scoped AppRole, KV v2, Agent rendering and persistence verification.

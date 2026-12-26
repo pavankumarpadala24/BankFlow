@@ -38,3 +38,7 @@ test-results/
 # Kubernetes lab credentials
 .bankflow-kube/
 .bankflow-kube.tmp.*/
+
+# Vault lab operator material, certificates and scoped bootstrap credentials
+.bankflow-vault/
+.bankflow-vault.tmp.*/
