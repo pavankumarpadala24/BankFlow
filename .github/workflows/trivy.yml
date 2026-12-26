@@ -1,0 +1,47 @@
+name: BankFlow Trivy security audit
+on:
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  trivy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      - uses: azure/setup-helm@v4
+        with:
+          version: v3.17.3
+      - name: Install pinned Trivy with published checksum
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP"
+          base=https://github.com/aquasecurity/trivy/releases/download/v0.77.0
+          curl --fail --silent --show-error --location "$base/trivy_0.77.0_checksums.txt" -o trivy_0.77.0_checksums.txt
+          echo "8bae635124385ea8e63dfbf5308ea30df8de6326a01be38368360b67de65977a  trivy_0.77.0_checksums.txt" | sha256sum -c -
+          curl --fail --silent --show-error --location "$base/trivy_0.77.0_Linux-64bit.tar.gz" -o trivy_0.77.0_Linux-64bit.tar.gz
+          grep ' trivy_0.77.0_Linux-64bit.tar.gz$' trivy_0.77.0_checksums.txt | sha256sum -c -
+          tar -xzf trivy_0.77.0_Linux-64bit.tar.gz trivy
+          mkdir -p "$RUNNER_TEMP/trivy-bin"
+          mv trivy "$RUNNER_TEMP/trivy-bin/"
+          echo "$RUNNER_TEMP/trivy-bin" >> "$GITHUB_PATH"
+      - name: Build exact Git-pinned application images
+        run: |
+          revision=$(git rev-parse HEAD)
+          short=${revision:0:12}
+          docker build -f backend/Dockerfile.otel -t "bankflow-api:gitops-$short" backend
+          docker build -t "bankflow-ui:gitops-$short" frontend
+      - name: Scan images, rendered Kubernetes and tracked source; report policy separately
+        run: |
+          python3 scripts/trivy-lab.py
+          cat test-results/trivy/summary.md >> "$GITHUB_STEP_SUMMARY"
+      - name: Upload sanitized findings
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: bankflow-trivy-findings
+          path: test-results/trivy/
+          if-no-files-found: ignore

@@ -1,0 +1,98 @@
+# New project only: persistent non-dev Vault, TLS, scoped AppRole agents.
+x-agent: &agent
+  image: hashicorp/vault:1.19.5
+  user: "0:0"
+  entrypoint: ["vault"]
+  profiles: ["bootstrap"]
+  command: ["agent", "-config=/config/agent.hcl"]
+x-api: &api
+  build: ./backend
+  environment: &api-env
+    SPRING_CONFIG_IMPORT: configtree:/run/vault-api/
+    SPRING_DATASOURCE_URL: jdbc:postgresql://db:5432/bankflow?sslmode=verify-full&sslrootcert=/run/secrets/ca.crt&ApplicationName=bankflow-vault-api&connectTimeout=2&socketTimeout=3
+    SPRING_DATASOURCE_USERNAME: bankflow
+    SPRING_SQL_INIT_MODE: never
+  secrets:
+    - {source: ca, target: ca.crt}
+  volumes:
+    - api_secrets:/run/vault-api:ro
+  depends_on:
+    db:
+      condition: service_healthy
+services:
+  vault:
+    image: hashicorp/vault:1.19.5
+    user: "0:0"
+    entrypoint: ["vault"]
+    command: ["server", "-config=/config/server.hcl"]
+    volumes:
+      - vault_data:/vault/file
+      - ./reliability/vault/server.hcl:/config/server.hcl:ro
+      - ./.bankflow-vault/vault.crt:/tls/vault.crt:ro
+      - ./.bankflow-vault/vault.key:/tls/vault.key:ro
+    ports: ["127.0.0.1:8205:8200"]
+  api-agent:
+    <<: *agent
+    volumes:
+      - ./reliability/vault/api-agent.hcl:/config/agent.hcl:ro
+      - ./.bankflow-vault/ca.crt:/tls/ca.crt:ro
+      - ./.bankflow-vault/api-role:/auth:ro
+      - api_secrets:/rendered
+  db-agent:
+    <<: *agent
+    volumes:
+      - ./reliability/vault/db-agent.hcl:/config/agent.hcl:ro
+      - ./.bankflow-vault/ca.crt:/tls/ca.crt:ro
+      - ./.bankflow-vault/db-role:/auth:ro
+      - db_secrets:/rendered
+  db:
+    image: postgres:16-alpine
+    entrypoint: ["/bin/sh", "/primary.sh"]
+    environment:
+      POSTGRES_DB: bankflow
+      POSTGRES_USER: bankflow
+      POSTGRES_PASSWORD_FILE: /run/vault-db/password
+    secrets:
+      - {source: db_cert, target: db.crt}
+      - {source: db_key, target: db.key}
+    volumes:
+      - primary:/var/lib/postgresql/data
+      - db_secrets:/run/vault-db:ro
+      - ./reliability/secure/primary.sh:/primary.sh:ro
+      - ./reliability/secure/pg_hba.conf:/etc/bankflow-pg_hba.conf:ro
+      - ./backend/src/main/resources/schema.sql:/docker-entrypoint-initdb.d/10-schema.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U bankflow -d bankflow"]
+      interval: 2s
+      timeout: 3s
+      retries: 60
+  api-a:
+    <<: *api
+    environment:
+      <<: *api-env
+      BANKFLOW_INSTANCE: api-a
+  api-b:
+    <<: *api
+    environment:
+      <<: *api-env
+      BANKFLOW_INSTANCE: api-b
+  ui:
+    build: ./frontend
+    depends_on: [api-a, api-b]
+    secrets:
+      - {source: web_cert, target: web.crt}
+      - {source: web_key, target: web.key}
+    volumes:
+      - ./reliability/secure/nginx.conf:/etc/nginx/conf.d/default.conf:ro
+    ports: ["127.0.0.1:8445:443"]
+volumes:
+  vault_data:
+  api_secrets:
+  db_secrets:
+  primary:
+secrets:
+  ca: {file: .bankflow-vault/ca.crt}
+  db_cert: {file: .bankflow-vault/db.crt}
+  db_key: {file: .bankflow-vault/db.key}
+  web_cert: {file: .bankflow-vault/web.crt}
+  web_key: {file: .bankflow-vault/web.key}

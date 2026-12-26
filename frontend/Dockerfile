@@ -5,6 +5,6 @@ RUN npm install --no-audit --no-fund
 COPY angular.json tsconfig.json ./
 COPY src src
 RUN npm run build
-FROM nginx:alpine
+FROM nginx:1.28-alpine
 COPY nginx.conf /etc/nginx/conf.d/default.conf
 COPY --from=build /src/dist/bankflow/browser/ /usr/share/nginx/html/

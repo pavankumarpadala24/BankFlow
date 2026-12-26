@@ -1,0 +1,88 @@
+# Isolated lab; always use the bankflow-reliability project name.
+x-api: &api
+  build: ./backend
+  environment: &api-env
+    MAKER_PASSWORD: ${MAKER_PASSWORD:?Run bash scripts/start-reliability.sh}
+    CHECKER_PASSWORD: ${CHECKER_PASSWORD:?Run bash scripts/start-reliability.sh}
+    BANKFLOW_JWT_SECRET: ${BANKFLOW_JWT_SECRET:?Run bash scripts/start-reliability.sh}
+    SPRING_DATASOURCE_URL: jdbc:postgresql://toxiproxy:15432/bankflow?connectTimeout=2&socketTimeout=3&tcpKeepAlive=true
+    SPRING_DATASOURCE_USERNAME: bankflow
+    SPRING_DATASOURCE_PASSWORD: ${BANKFLOW_DB_PASSWORD:?Run bash scripts/start-reliability.sh}
+    SPRING_SQL_INIT_MODE: never # migrate exactly once before either API starts
+  depends_on:
+    migrate:
+      condition: service_completed_successfully
+    toxiproxy:
+      condition: service_started
+services:
+  db:
+    image: postgres:16-alpine
+    command: ["postgres", "-c", "wal_level=replica", "-c", "max_wal_senders=5", "-c", "max_replication_slots=5", "-c", "max_slot_wal_keep_size=256MB"]
+    environment:
+      POSTGRES_DB: bankflow
+      POSTGRES_USER: bankflow
+      POSTGRES_PASSWORD: ${BANKFLOW_DB_PASSWORD:?Run bash scripts/start-reliability.sh}
+      REPLICATION_PASSWORD: ${REPLICATION_PASSWORD:?Run bash scripts/start-reliability.sh}
+    volumes:
+      - primary:/var/lib/postgresql/data
+      - ./reliability/postgres/init-primary.sh:/docker-entrypoint-initdb.d/10-replication.sh:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U bankflow -d bankflow"]
+      interval: 2s
+      timeout: 3s
+      retries: 45
+  migrate:
+    image: postgres:16-alpine
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      PGPASSWORD: ${BANKFLOW_DB_PASSWORD:?Run bash scripts/start-reliability.sh}
+    volumes:
+      - ./backend/src/main/resources/schema.sql:/schema.sql:ro
+    command: ["psql", "-h", "db", "-U", "bankflow", "-d", "bankflow", "-X", "-v", "ON_ERROR_STOP=1", "--single-transaction", "-f", "/schema.sql"]
+  standby:
+    image: postgres:16-alpine
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      REPLICATION_PASSWORD: ${REPLICATION_PASSWORD:?Run bash scripts/start-reliability.sh}
+    volumes:
+      - standby:/var/lib/postgresql/data
+      - ./reliability/postgres/start-standby.sh:/start-standby.sh:ro
+    entrypoint: ["/bin/sh", "/start-standby.sh"]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U bankflow -d bankflow"]
+      interval: 3s
+      timeout: 3s
+      retries: 40
+  toxiproxy:
+    image: ghcr.io/shopify/toxiproxy:2.12.0
+    command: ["-host=0.0.0.0", "-config=/etc/toxiproxy.json"]
+    volumes:
+      - ./reliability/toxiproxy.json:/etc/toxiproxy.json:ro
+    ports:
+      - "127.0.0.1:8475:8474"
+  api-a:
+    <<: *api
+    environment:
+      <<: *api-env
+      BANKFLOW_INSTANCE: api-a
+  api-b:
+    <<: *api
+    environment:
+      <<: *api-env
+      BANKFLOW_INSTANCE: api-b
+  ui:
+    build: ./frontend
+    depends_on:
+      - api-a
+      - api-b
+    volumes:
+      - ./reliability/nginx.conf:/etc/nginx/conf.d/default.conf:ro
+    ports:
+      - "127.0.0.1:8084:80"
+volumes:
+  primary:
+  standby:

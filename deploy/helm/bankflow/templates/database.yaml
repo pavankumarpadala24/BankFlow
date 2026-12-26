@@ -1,0 +1,97 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ .Release.Name }}-schema
+  labels:
+    {{- include "bankflow.labels" . | nindent 4 }}
+data:
+  schema.sql: |
+    {{- .Files.Get "files/schema.sql" | nindent 4 }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ .Release.Name }}-db
+  labels:
+    {{- include "bankflow.labels" . | nindent 4 }}
+spec:
+  clusterIP: None
+  selector:
+    {{- include "bankflow.selector" . | nindent 4 }}
+    app.kubernetes.io/component: db
+  ports:
+    - name: postgres
+      port: 5432
+      targetPort: postgres
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: {{ .Release.Name }}-db
+  labels:
+    {{- include "bankflow.labels" . | nindent 4 }}
+spec:
+  serviceName: {{ .Release.Name }}-db
+  replicas: 1
+  selector:
+    matchLabels:
+      {{- include "bankflow.selector" . | nindent 6 }}
+      app.kubernetes.io/component: db
+  template:
+    metadata:
+      labels:
+        {{- include "bankflow.selector" . | nindent 8 }}
+        app.kubernetes.io/component: db
+    spec:
+      automountServiceAccountToken: false
+      terminationGracePeriodSeconds: 60
+      {{- with .Values.imagePullSecrets }}
+      imagePullSecrets:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      containers:
+        - name: postgres
+          image: {{ .Values.database.image | quote }}
+          ports:
+            - name: postgres
+              containerPort: 5432
+          env:
+            - {name: POSTGRES_USER, value: bankflow}
+            - {name: POSTGRES_DB, value: bankflow}
+            - {name: POSTGRES_PASSWORD_FILE, value: /run/secrets/db-password}
+            - {name: PGDATA, value: /var/lib/postgresql/data/pgdata}
+          startupProbe:
+            exec:
+              command: ["/bin/sh", "-ec", "pg_isready -h 127.0.0.1 -U bankflow -d bankflow"]
+            periodSeconds: 3
+            failureThreshold: 60
+          readinessProbe:
+            exec:
+              command: ["/bin/sh", "-ec", "pg_isready -h 127.0.0.1 -U bankflow -d bankflow"]
+            periodSeconds: 3
+          resources:
+            {{- toYaml .Values.database.resources | nindent 12 }}
+          volumeMounts:
+            - {name: ledger, mountPath: /var/lib/postgresql/data}
+            - {name: password, mountPath: /run/secrets, readOnly: true}
+            - {name: schema, mountPath: /docker-entrypoint-initdb.d, readOnly: true}
+      volumes:
+        - name: password
+          secret:
+            secretName: {{ required "existingSecret is required" .Values.existingSecret }}
+            items:
+              - {key: spring.datasource.password, path: db-password}
+        - name: schema
+          configMap:
+            name: {{ .Release.Name }}-schema
+  volumeClaimTemplates:
+    - metadata:
+        name: ledger
+      spec:
+        accessModes: [ReadWriteOnce]
+        {{- with .Values.database.storageClass }}
+        storageClassName: {{ . | quote }}
+        {{- end }}
+        resources:
+          requests:
+            storage: {{ .Values.database.storage | quote }}

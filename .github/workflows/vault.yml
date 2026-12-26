@@ -1,0 +1,29 @@
+name: BankFlow Vault secrets lab
+on:
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  vault:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Start isolated TLS Vault and BankFlow
+        run: bash scripts/start-vault.sh
+      - name: Verify AppRole boundaries, encrypted clients and restart
+        run: python3 scripts/vault-lab.py verify --restart
+      - name: Upload measured evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: vault-verification
+          path: test-results/vault/
+          if-no-files-found: ignore
+      - name: Inspect service status on failure
+        if: failure()
+        run: docker compose -f compose.vault.yml -p bankflow-vault ps
+      - name: Remove disposable CI lab
+        if: always()
+        run: docker compose -f compose.vault.yml -p bankflow-vault --profile bootstrap down -v

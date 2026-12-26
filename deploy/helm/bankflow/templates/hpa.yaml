@@ -1,0 +1,41 @@
+{{- if .Values.autoscaling.enabled }}
+{{- $hpa := .Values.autoscaling }}
+{{- if or (lt (int $hpa.minReplicas) 2) (lt (int $hpa.maxReplicas) (int $hpa.minReplicas)) (gt (int $hpa.maxReplicas) 8) (lt (int $hpa.targetCPUUtilizationPercentage) 1) (gt (int $hpa.targetCPUUtilizationPercentage) 100) }}
+{{- fail "HPA requires minReplicas >= 2, min <= max <= 8, and CPU target 1-100" }}
+{{- end }}
+{{- if not .Values.api.resources.requests.cpu }}
+{{- fail "HPA requires an API CPU resource request" }}
+{{- end }}
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: {{ .Release.Name }}-api
+  labels:
+    {{- include "bankflow.labels" . | nindent 4 }}
+spec:
+  scaleTargetRef:
+    apiVersion: apps/v1
+    kind: Deployment
+    name: {{ .Release.Name }}-api
+  minReplicas: {{ $hpa.minReplicas }}
+  maxReplicas: {{ $hpa.maxReplicas }}
+  metrics:
+    - type: Resource
+      resource:
+        name: cpu
+        target:
+          type: Utilization
+          averageUtilization: {{ $hpa.targetCPUUtilizationPercentage }}
+  behavior:
+    scaleUp:
+      stabilizationWindowSeconds: 0
+      policies:
+        - {type: Percent, value: 100, periodSeconds: 30}
+        - {type: Pods, value: 2, periodSeconds: 30}
+      selectPolicy: Max
+    scaleDown:
+      stabilizationWindowSeconds: {{ $hpa.scaleDownStabilizationSeconds }}
+      policies:
+        - {type: Pods, value: 2, periodSeconds: 30}
+      selectPolicy: Max
+{{- end }}

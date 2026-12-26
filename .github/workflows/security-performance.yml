@@ -1,0 +1,51 @@
+name: BankFlow security and performance lab
+on:
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+      - name: Strict X.509 certificate renewal regression
+        run: bash scripts/test-secure-certificates.sh
+      - name: Start verified-TLS lab
+        run: bash scripts/start-secure.sh
+      - name: Verify certificates, encrypted DB connections and secret mounts
+        run: |
+          mkdir -p test-results/security
+          set -o pipefail
+          python3 scripts/secure-check.py | tee test-results/security/tls.txt
+      - name: Stop secure lab without altering another project
+        run: docker compose -f compose.secure.yml -p bankflow-secure down -v
+      - name: Start original reliability lab
+        run: bash scripts/start-reliability.sh
+      - name: Compare equivalent SQL plans and grouped totals
+        run: |
+          mkdir -p test-results/reliability
+          set -o pipefail
+          docker compose --env-file .env.reliability -f compose.reliability.yml -p bankflow-reliability exec -T db \
+            psql -U bankflow -d bankflow -X -v ON_ERROR_STOP=1 < reliability/sql/snapshot-benchmark.sql \
+            | tee test-results/reliability/sql.txt
+      - name: Compare single and dual API instances
+        run: bash scripts/compare-load.sh
+      - name: Upload only measured output
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: bankflow-security-performance
+          path: test-results/
+          if-no-files-found: ignore
+      - name: Diagnose failure
+        if: failure()
+        run: |
+          docker compose -f compose.secure.yml -p bankflow-secure logs --tail 80 || true
+          docker compose --env-file .env.reliability -f compose.reliability.yml -p bankflow-reliability logs --tail 80 || true
+      - name: Remove disposable CI resources
+        if: always()
+        run: |
+          docker compose -f compose.secure.yml -p bankflow-secure down -v || true
+          docker compose --env-file .env.reliability -f compose.reliability.yml -p bankflow-reliability down -v || true
