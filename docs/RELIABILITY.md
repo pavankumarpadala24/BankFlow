@@ -120,7 +120,16 @@ up to 30 virtual users. Login happens once in setup; a token is shared across
 the read-only load. The acceptance thresholds are p95 < 1,000 ms, HTTP failure
 rate < 1%, check success > 99%, and zero dropped iterations. They are test
 targets, not measured throughput or a production SLA. The script can vary
-`K6_RATE` and `K6_DURATION` (keep the test under the 15-minute token lifetime).
+`BANKFLOW_RATE` and `BANKFLOW_DURATION` (keep the test under the 15-minute token lifetime). These intentionally do not start with the reserved `K6_` prefix. Avoid `--duration`, `--vus`, `K6_DURATION` and similar k6 execution shortcuts, which can replace the arrival-rate scenario. The script aborts if the active scenario is not the configured `baseline` constant-arrival-rate executor.
+
+For example, run a 60-second test targeting 500 reads per second:
+
+```bash
+unset K6_DURATION K6_VUS K6_ITERATIONS K6_STAGES
+k6 run -e BANKFLOW_RATE=500 -e BANKFLOW_DURATION=60s reliability/k6/snapshot.js
+```
+
+Verify the startup output names `baseline` and reports `500.00 iterations/s`. A `default` scenario with one VU is not this workload.
 Use the actual JSON run summary to record HTTP request rate, p95, error and
 check rates, and dropped iterations. No results are committed in advance.
 

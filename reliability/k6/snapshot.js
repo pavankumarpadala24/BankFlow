@@ -1,5 +1,6 @@
 import http from 'k6/http';
 import { check, fail } from 'k6';
+import exec from 'k6/execution';
 
 // Run only against the disposable local reliability stack, never a real bank.
 const base = __ENV.BANKFLOW_URL || 'http://127.0.0.1:8084';
@@ -10,9 +11,9 @@ export const options = {
   scenarios: {
     baseline: {
       executor: 'constant-arrival-rate',
-      rate: Number(__ENV.K6_RATE || 20),
+      rate: Number(__ENV.BANKFLOW_RATE || 20),
       timeUnit: '1s',
-      duration: __ENV.K6_DURATION || '20s',
+      duration: __ENV.BANKFLOW_DURATION || '20s',
       preAllocatedVUs: 8,
       maxVUs: 30,
     },
@@ -35,6 +36,10 @@ export function setup() {
 }
 
 export default function ({ token }) {
+  // Fail explicitly if a k6 CLI/environment execution shortcut overrides the scenario.
+  if (exec.scenario.name !== 'baseline' || exec.scenario.executor !== 'constant-arrival-rate') {
+    exec.test.abort('Expected the baseline constant-arrival-rate scenario. Remove k6 duration/VU overrides and use BANKFLOW_RATE/BANKFLOW_DURATION.');
+  }
   const r = http.get(base+'/api/snapshot', {
     headers: { Authorization: 'Bearer '+token },
     tags: { endpoint: 'snapshot' },
