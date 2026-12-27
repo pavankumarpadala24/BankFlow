@@ -10,7 +10,7 @@ Install Docker Desktop, git, kind, kubectl, Helm, Python 3 and OpenSSL. On macOS
 brew install kind kubernetes-cli helm trivy
 ```
 
-Run from the BankFlow root on the pushed upgrade branch:
+Run from the BankFlow root at a pushed Git commit (the verified labs are available on `main`):
 
 ```bash
 bash scripts/start-gitops.sh
@@ -19,7 +19,7 @@ python3 scripts/gitops-tracing-check.py
 
 The bootstrap builds an instrumented Spring Boot image and UI tagged with the exact checked-out Git commit, loads them into the named local kind cluster, creates separate TLS/application secrets, and installs pinned Argo CD. It applies a restricted AppProject and two Applications sourced from the public Git repository at that immutable commit. Argo CD renders the existing Helm chart (with opt-in GitOps values) and independently reconciles telemetry manifests. The script refuses existing Helm ownership and non-loopback Kubernetes API endpoints. It does not change the user's existing kubeconfig or ask for cloud credentials. Re-run bootstrap after pulling a pushed update to build the new immutable image tags and deliberately advance the Applications to the new revision.
 
-The verification observes both Applications Healthy/Synced at exactly that Git commit, deliberately changes the two-replica API Deployment to one replica, and waits for Argo CD self-healing to restore two ready pods without manual sync or Helm. The verifier then forwards HTTPS only to loopback and sends authenticated synthetic snapshot requests with real W3C trace IDs. It queries Jaeger by the exact ID and checks for HTTP server spans and linked PostgreSQL JDBC child spans from both pods. An unauthenticated request must be traced as 401 without a linked database operation. Secret values and raw traces are not uploaded; evidence is written to `test-results/gitops/verification.json`.
+The verification checks both Applications Healthy/Synced at exactly that Git commit and inspects non-root, read-only root filesystem, capabilities and seccomp settings on the six ready pods, deliberately changes the two-replica API Deployment to one replica, and waits for Argo CD self-healing to restore two ready pods without manual sync or Helm. The verifier then forwards HTTPS only to loopback and sends authenticated synthetic snapshot requests with real W3C trace IDs. It queries Jaeger by the exact ID and checks for HTTP server spans and linked PostgreSQL JDBC child spans from both pods. An unauthenticated request must be traced as 401 without a linked database operation. Secret values and raw traces are not uploaded; evidence is written to `test-results/gitops/verification.json`.
 
 Inspect the GitOps Applications:
 
@@ -50,7 +50,7 @@ This runs actual high/critical vulnerability scans of the instrumented API and U
 python3 scripts/trivy-lab.py --enforce
 ```
 
-Real findings depend on your current image contents and vulnerability database. Investigate and patch the relevant dependencies/base image/manifests; do not treat a completed audit as a clean vulnerability report. The policy logic has a deterministic regression test. CI runs the audit and exposes the actual policy result, not a fabricated zero-findings count. It scans BankFlow's application images/configuration, not every upstream Argo CD/Jaeger/Collector image or a full software supply-chain attestation.
+Real findings depend on your current image contents and vulnerability database. Investigate and patch the relevant dependencies/base image/manifests; do not treat a completed audit as a clean vulnerability report. The policy logic has a deterministic regression test. CI runs the scan in enforcement mode and fails on policy violations or an incomplete scan. The report remains visible even on failure. See [security remediation](SECURITY_REMEDIATION.md) for the baseline and residual findings. It scans BankFlow's application images/configuration, not every upstream Argo CD/Jaeger/Collector image or a full software supply-chain attestation.
 
 References: [Argo CD automated self-heal](https://argo-cd.readthedocs.io/en/stable/user-guide/auto_sync/),
 [OpenTelemetry Java instrumentation](https://opentelemetry.io/docs/zero-code/java/agent/),
