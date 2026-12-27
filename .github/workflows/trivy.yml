@@ -1,4 +1,4 @@
-name: BankFlow Trivy security audit
+name: BankFlow Trivy security gate
 on:
   pull_request:
   workflow_dispatch:
@@ -34,10 +34,14 @@ jobs:
           short=${revision:0:12}
           docker build -f backend/Dockerfile.otel -t "bankflow-api:gitops-$short" backend
           docker build -t "bankflow-ui:gitops-$short" frontend
-      - name: Scan images, rendered Kubernetes and tracked source; report policy separately
+      - name: Enforce image, Kubernetes and secret policy
+        run: python3 scripts/trivy-lab.py --enforce
+      - name: Publish security summary
+        if: always()
         run: |
-          python3 scripts/trivy-lab.py
-          cat test-results/trivy/summary.md >> "$GITHUB_STEP_SUMMARY"
+          if [ -f test-results/trivy/summary.md ]; then
+            cat test-results/trivy/summary.md >> "$GITHUB_STEP_SUMMARY"
+          fi
       - name: Upload sanitized findings
         if: always()
         uses: actions/upload-artifact@v4

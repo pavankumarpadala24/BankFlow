@@ -33,7 +33,9 @@ def summarize(report, kind, scope):
                 entry.update(id=finding.get("VulnerabilityID"),package=finding.get("PkgName"),
                              installed=finding.get("InstalledVersion"),fixed=finding.get("FixedVersion") or "")
             elif kind=="config":
-                entry.update(id=finding.get("ID"),title=finding.get("Title"))
+                cause=finding.get("CauseMetadata") or {}
+                entry.update(id=finding.get("ID"),title=finding.get("Title"),
+                             resource=cause.get("Resource"),start_line=cause.get("StartLine"))
             else:
                 # Do not include Match, Code, or any secret value.
                 entry.update(id=finding.get("RuleID"),start_line=finding.get("StartLine"))

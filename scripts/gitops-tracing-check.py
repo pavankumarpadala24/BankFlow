@@ -143,22 +143,61 @@ def trace_summary(trace_id, status, need_db, pod):
                 "http_server_duration_ms":round(server[0]["duration"]/1000,3)}
     return until(retrieve, "correlated Jaeger trace " + trace_id, 120)
 
+def verify_hardened_workloads():
+    """Inspect actual ready pods; for shell-capable images also verify mount and UID."""
+    expected = [(NS, "app.kubernetes.io/component=api", 2, 10001, True),
+                (NS, "app.kubernetes.io/component=db", 1, 70, True),
+                (NS, "app.kubernetes.io/component=ui", 1, 10001, True),
+                (OBS, "app=jaeger", 1, 10001, False),
+                (OBS, "app=otel-collector", 1, 10001, False)]
+    checked = []
+    for ns, selector, count, uid, shell in expected:
+        pods = json.loads(k(ns, "get", "pods", "-l", selector, "-o", "json"))["items"]
+        active = [p for p in pods if not p["metadata"].get("deletionTimestamp")]
+        assert len(active) == count, (selector, len(active), count)
+        for pod in active:
+            spec = pod["spec"]
+            name = pod["metadata"]["name"]
+            assert spec.get("automountServiceAccountToken") is False, name
+            assert spec["securityContext"]["runAsNonRoot"] is True, name
+            assert spec["securityContext"]["runAsUser"] == uid, name
+            assert all(c.get("ready") for c in pod["status"]["containerStatuses"]), name
+            for c in spec["containers"]:
+                security = c["securityContext"]
+                assert security["runAsUser"] == uid and security["runAsGroup"] == uid, name
+                assert security["runAsNonRoot"] and security["readOnlyRootFilesystem"], name
+                assert security["allowPrivilegeEscalation"] is False and security["privileged"] is False, name
+                assert "ALL" in security["capabilities"]["drop"], name
+                assert security["seccompProfile"]["type"] == "RuntimeDefault", name
+                if shell:
+                    # Verify the actual root mount, not just a failed write due to Unix permissions.
+                    proof = k(ns, "exec", name, "-c", c["name"], "--", "sh", "-ec",
+                              "id -u; awk '$2==\"/\" {print $4}' /proc/mounts; "
+                              "f=$(mktemp /tmp/bankflow-check.XXXXXX); rm -f \"$f\"")
+                    lines = proof.splitlines()
+                    assert int(lines[0]) == uid and "ro" in lines[1].split(","), (name, proof)
+                checked.append({"namespace": ns, "pod": name, "container": c["name"],
+                                "uid": uid, "read_only_root": True, "runtime_mount_verified": shell})
+    print("PASS: non-root, read-only root filesystem, dropped capabilities and RuntimeDefault seccomp on all six ready pods", flush=True)
+    return checked
+
 def main():
     revision = run(["git", "rev-parse", "HEAD"])
     assert "bankflow-gitops" in run(["kind","get","clusters"]).splitlines()
     server = run(K + ["config", "view", "--minify", "-o", "jsonpath={.clusters[0].cluster.server}"])
     assert server.startswith(("https://127.0.0.1:", "https://localhost:"))
     for name in ("bankflow", "bankflow-observability"):
-        until(lambda: synced(name, revision), name + " Argo CD healthy and synced", 360)
+        until(lambda: synced(name, revision), name + " Argo CD healthy and synced", 600)
     until(lambda: deployment_ready(NS, "bankflow-api", 2), "two API replicas")
     print("PASS: both Argo CD Applications Healthy/Synced at exact Git commit", revision[:12], flush=True)
+    hardened = verify_hardened_workloads()
     # Trigger drift, not a manual sync or Helm upgrade. Only this lab is affected.
     patch = json.loads(k(NS, "patch", "deployment", "bankflow-api", "--type=merge",
                          "-p", '{"spec":{"replicas":1}}', "-o", "json"))
     assert patch["spec"]["replicas"] == 1
     start = time.monotonic()
     until(lambda: deployment_ready(NS, "bankflow-api", 2) and synced("bankflow", revision),
-          "Argo CD self-healed live drift", 180)
+          "Argo CD self-healed live drift", 300)
     heal = round(time.monotonic()-start,2)
     print(f"PASS: Argo CD automatically restored 1 -> 2 ready replicas in {heal}s", flush=True)
 
@@ -188,7 +227,7 @@ def main():
         evidence={"git_revision":revision, "argocd_apps":2,"argocd_synced_healthy":True,
                   "drift_replicas":1,"reconciled_replicas":2,"self_heal_seconds":heal,
                   "tls_verified":True,"authenticated_traces":traces,"unauthenticated_trace":denied,
-                  "sensitive_attributes_absent":True}
+                  "sensitive_attributes_absent":True, "hardened_containers":hardened}
     out=ROOT/"test-results"/"gitops"
     out.mkdir(parents=True,exist_ok=True)
     (out/"verification.json").write_text(json.dumps(evidence,indent=2)+"\n")

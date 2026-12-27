@@ -58,6 +58,13 @@ spec:
         bankflow/config-revision: {{ .Release.Revision | quote }}
     spec:
       automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        fsGroup: 10001
+        fsGroupChangePolicy: OnRootMismatch
+        seccompProfile: {type: RuntimeDefault}
       {{- with .Values.imagePullSecrets }}
       imagePullSecrets:
         {{- toYaml . | nindent 8 }}
@@ -66,6 +73,15 @@ spec:
         - name: ui
           image: {{ .Values.ui.image | quote }}
           imagePullPolicy: {{ .Values.ui.pullPolicy }}
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 10001
+            runAsGroup: 10001
+            allowPrivilegeEscalation: false
+            privileged: false
+            readOnlyRootFilesystem: true
+            capabilities: {drop: ["ALL"]}
+            seccompProfile: {type: RuntimeDefault}
           ports:
             - {name: https, containerPort: 8443}
           readinessProbe:
@@ -77,9 +93,11 @@ spec:
           resources:
             {{- toYaml .Values.ui.resources | nindent 12 }}
           volumeMounts:
+            - {name: tmp, mountPath: /tmp}
             - {name: config, mountPath: /etc/nginx/conf.d/default.conf, subPath: default.conf, readOnly: true}
             - {name: tls, mountPath: /run/tls, readOnly: true}
       volumes:
+        - {name: tmp, emptyDir: {}}
         - name: config
           configMap:
             name: {{ .Release.Name }}-nginx
