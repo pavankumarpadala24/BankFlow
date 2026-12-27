@@ -1,0 +1,22 @@
+apiVersion: argoproj.io/v1alpha1
+kind: AppProject
+metadata:
+  name: bankflow-local
+  namespace: argocd
+spec:
+  description: Dedicated local kind cluster, only BankFlow and telemetry namespaces
+  sourceRepos:
+    - https://github.com/pavankumarpadala24/BankFlow.git
+  destinations:
+    - server: https://kubernetes.default.svc
+      namespace: bankflow-lab
+    - server: https://kubernetes.default.svc
+      namespace: bankflow-observability
+  namespaceResourceWhitelist:
+    - {group: "", kind: Service}
+    - {group: "", kind: ConfigMap}
+    - {group: apps, kind: Deployment}
+    - {group: apps, kind: StatefulSet}
+    - {group: policy, kind: PodDisruptionBudget}
+    - {group: networking.k8s.io, kind: NetworkPolicy}
+  clusterResourceWhitelist: []

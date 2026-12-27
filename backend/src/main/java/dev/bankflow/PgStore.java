@@ -64,8 +64,17 @@ public class PgStore implements Store {
         var accounts = db.query("select * from accounts order by id", ACCOUNT);
         var remaining = new HashMap<Integer,Long>();
         var start = Ledger.midnight(Instant.now());
+        // One grouped query, not one postedSince query per account. The
+        // per-account posting check still runs under locks in Ledger.
+        var posted = new HashMap<Integer,Long>();
+        db.query("""
+                select t.src, sum(t.amount) as posted
+                from transfers t join events e on t.id=e.transfer
+                where e.action='POSTED' and e.occurred>=?
+                group by t.src
+                """, rs -> { posted.put(rs.getInt("src"), rs.getLong("posted")); }, Timestamp.from(start));
         for (Account a : accounts)
-            remaining.put(a.id(), Math.max(0L, DAILY_CAP-postedSince(a.id(),start)));
+            remaining.put(a.id(), Math.max(0L, DAILY_CAP-posted.getOrDefault(a.id(),0L)));
         return new Snapshot(accounts,
             db.query("select * from transfers order by created desc", TRANSFER),
             db.query("select * from events order by occurred desc, seq desc", (r,i) -> new Event(

@@ -25,6 +25,6 @@ services:
     depends_on:
       - api
     ports:
-      - "127.0.0.1:8083:80"
+      - "127.0.0.1:8083:8080"
 volumes:
   ledger:

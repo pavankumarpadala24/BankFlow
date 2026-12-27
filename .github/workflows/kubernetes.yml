@@ -1,0 +1,78 @@
+name: BankFlow Helm and Kubernetes lab
+on:
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  kind-lab:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: azure/setup-helm@v4
+        with:
+          version: v3.17.3
+      - name: Lint and render Helm chart
+        run: |
+          cmp backend/src/main/resources/schema.sql deploy/helm/bankflow/files/schema.sql
+          helm lint --strict deploy/helm/bankflow
+          helm template bankflow deploy/helm/bankflow --namespace bankflow-lab > /tmp/bankflow-rendered.yaml
+      - uses: helm/kind-action@v1
+        with:
+          version: v0.27.0
+          cluster_name: bankflow-lab
+          node_image: kindest/node:v1.32.2
+          wait: 120s
+      - name: Build and load application images
+        run: |
+          docker build -t bankflow-api:lab backend
+          docker build -t bankflow-ui:lab frontend
+          kind load docker-image --name bankflow-lab bankflow-api:lab bankflow-ui:lab
+      - name: Prepare independent local secrets and TLS certificate
+        run: bash scripts/prepare-kubernetes.sh kind-bankflow-lab
+      - name: Install and wait for Helm release
+        run: |
+          helm --kube-context kind-bankflow-lab -n bankflow-lab upgrade --install bankflow deploy/helm/bankflow --wait --timeout 6m
+          kubectl --context kind-bankflow-lab -n bankflow-lab get deployments,statefulsets,pods,pvc
+      - name: Helm scale upgrade and rollback
+        run: |
+          helm --kube-context kind-bankflow-lab -n bankflow-lab upgrade bankflow deploy/helm/bankflow --set api.replicas=3 --wait --timeout 5m
+          test "$(kubectl --context kind-bankflow-lab -n bankflow-lab get deploy bankflow-api -o jsonpath='{.status.readyReplicas}')" = "3"
+          helm --kube-context kind-bankflow-lab -n bankflow-lab rollback bankflow 1 --wait --timeout 5m
+          kubectl --context kind-bankflow-lab -n bankflow-lab rollout status deployment/bankflow-api --timeout=180s
+          test "$(kubectl --context kind-bankflow-lab -n bankflow-lab get deploy bankflow-api -o jsonpath='{.status.readyReplicas}')" = "2"
+          mkdir -p test-results/kubernetes
+          helm --kube-context kind-bankflow-lab -n bankflow-lab history bankflow -o json > test-results/kubernetes/helm-history.json
+          echo "PASS: Helm scale to three API replicas and rollback to two" | tee test-results/kubernetes/helm.txt
+      - name: Verify HTTPS, rolling API restart and persistent database
+        run: |
+          set -o pipefail
+          python3 scripts/kubernetes-smoke.py --context kind-bankflow-lab --drill | tee test-results/kubernetes/smoke.txt
+      - name: Install resource metrics for disposable kind cluster
+        run: bash scripts/prepare-hpa.sh kind-bankflow-lab
+      - name: Enable optional CPU HPA and verify automatic scale up and down
+        run: |
+          helm lint --strict deploy/helm/bankflow --set autoscaling.enabled=true
+          helm --kube-context kind-bankflow-lab -n bankflow-lab upgrade bankflow deploy/helm/bankflow --wait --timeout 5m \
+            --set autoscaling.enabled=true --set autoscaling.targetCPUUtilizationPercentage=25 \
+            --set autoscaling.scaleDownStabilizationSeconds=30
+          set -o pipefail
+          python3 scripts/kubernetes-hpa-check.py --context kind-bankflow-lab | tee test-results/kubernetes/hpa.txt
+      - name: Upload measured evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: bankflow-kubernetes-evidence
+          path: test-results/kubernetes/
+          if-no-files-found: ignore
+      - name: Inspect failed workloads without secrets
+        if: failure()
+        run: |
+          kubectl --context kind-bankflow-lab -n bankflow-lab get pods,pvc,hpa -o wide || true
+          kubectl --context kind-bankflow-lab -n bankflow-lab describe hpa bankflow-api || true
+          kubectl --context kind-bankflow-lab -n bankflow-lab top pods || true
+          kubectl --context kind-bankflow-lab -n bankflow-lab get events --sort-by=.lastTimestamp | tail -50 || true
+          kubectl --context kind-bankflow-lab -n bankflow-lab logs deployment/bankflow-ui --tail=60 || true
+          kubectl --context kind-bankflow-lab -n bankflow-lab logs deployment/bankflow-api --tail=60 || true
+          kubectl --context kind-bankflow-lab -n bankflow-lab logs statefulset/bankflow-db --tail=40 || true

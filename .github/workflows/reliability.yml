@@ -1,0 +1,55 @@
+name: BankFlow reliability lab
+on:
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  reliability:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+          cache: maven
+      - name: Java tests including retry and breaker behavior
+        run: mvn -B -f backend/pom.xml test
+      - name: Start isolated lab
+        run: bash scripts/start-reliability.sh
+      - name: Integration, fault injection, WAL replay and API loss
+        run: |
+          set -a
+          source .env.reliability
+          set +a
+          mkdir -p test-results/reliability
+          set -o pipefail
+          python3 scripts/reliability-check.py | tee test-results/reliability/integration.txt
+      - name: k6 baseline and thresholds
+        run: |
+          mkdir -p test-results/reliability
+          set -o pipefail
+          set -a
+          source .env.reliability
+          set +a
+          docker run --rm --network host --user "$(id -u):$(id -g)" \
+            --env MAKER_PASSWORD \
+            -v "$PWD/reliability/k6:/scripts:ro" \
+            -v "$PWD/test-results/reliability:/results" \
+            grafana/k6:0.57.0 run --summary-export=/results/k6.json /scripts/snapshot.js \
+            | tee test-results/reliability/k6.txt
+      - name: Upload measured results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: bankflow-reliability-results
+          path: test-results/reliability/
+          if-no-files-found: ignore
+      - name: Inspect failed lab
+        if: failure()
+        run: docker compose --env-file .env.reliability -f compose.reliability.yml -p bankflow-reliability logs --tail 80 || true
+      - name: Remove disposable CI lab
+        if: always()
+        run: docker compose --env-file .env.reliability -f compose.reliability.yml -p bankflow-reliability down -v || true

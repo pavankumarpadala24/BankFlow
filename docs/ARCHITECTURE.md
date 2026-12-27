@@ -83,3 +83,11 @@ The client joins events to transfers by UUID. For example, a payment submitted a
 - Sessions last 15 minutes. Refreshing the browser clears its session. Sign-out does not revoke a copied token. A single API process generates a new signing key on restart.
 - The client downloads a complete snapshot. Larger datasets would benefit from paginated queries and server-side reporting.
 - Docker Compose binds the UI to loopback. Keep the demo local and use only synthetic records.
+
+## Optional reliability deployment
+
+The default deployment above is still single-instance. The separate
+[reliability lab](RELIABILITY.md) adds two API replicas behind Nginx and a
+shared sandbox JWT key, read-only Resilience4j retry/circuit breaking,
+live dependency fault injection, a PostgreSQL streaming standby and k6 load
+tests. It uses distinct credentials, volumes and ports.

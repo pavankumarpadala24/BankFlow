@@ -1,0 +1,49 @@
+name: BankFlow GitOps and distributed tracing
+on:
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  gitops-tracing:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      - uses: azure/setup-helm@v4
+        with:
+          version: v3.17.3
+      - name: Lint default and instrumented chart
+        run: |
+          helm lint --strict deploy/helm/bankflow
+          helm lint --strict deploy/helm/bankflow -f deploy/helm/bankflow/values-gitops.yaml
+      - uses: helm/kind-action@v1
+        with:
+          version: v0.27.0
+          cluster_name: bankflow-gitops
+          node_image: kindest/node:v1.32.2
+          wait: 120s
+      - name: Bootstrap Argo CD and Git-pinned applications
+        run: bash scripts/start-gitops.sh
+      - name: Verify automatic drift reconciliation and HTTP/JDBC trace correlation
+        run: python3 scripts/gitops-tracing-check.py
+      - name: Upload measured evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: bankflow-gitops-tracing
+          path: test-results/gitops/
+          if-no-files-found: ignore
+      - name: Inspect status on failure (no secrets)
+        if: failure()
+        run: |
+          k=(kubectl --kubeconfig .bankflow-gitops-kubeconfig --context kind-bankflow-gitops)
+          "${k[@]}" -n argocd get applications -o yaml || true
+          "${k[@]}" -n bankflow-lab get pods,pvc || true
+          "${k[@]}" -n bankflow-observability get pods || true
+          "${k[@]}" -n bankflow-lab get events --sort-by=.lastTimestamp | tail -30 || true
+          "${k[@]}" -n bankflow-observability logs deploy/otel-collector --tail=40 || true
+          "${k[@]}" -n bankflow-observability logs deploy/jaeger --tail=40 || true
+          "${k[@]}" -n bankflow-lab logs deploy/bankflow-api --tail=40 || true

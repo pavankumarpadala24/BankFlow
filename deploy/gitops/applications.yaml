@@ -1,0 +1,47 @@
+# The startup script substitutes the exact checked-out Git commit (40 hex digits).
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: bankflow
+  namespace: argocd
+spec:
+  project: bankflow-local
+  source:
+    repoURL: https://github.com/pavankumarpadala24/BankFlow.git
+    targetRevision: REPLACE_GIT_REVISION
+    path: deploy/helm/bankflow
+    helm:
+      valueFiles: [values-gitops.yaml]
+      parameters:
+        - {name: api.image, value: bankflow-api:gitops-REPLACE_SHORT_REVISION, forceString: true}
+        - {name: ui.image, value: bankflow-ui:gitops-REPLACE_SHORT_REVISION, forceString: true}
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: bankflow-lab
+  syncPolicy:
+    automated:
+      prune: false
+      selfHeal: true
+    retry:
+      limit: 5
+---
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: bankflow-observability
+  namespace: argocd
+spec:
+  project: bankflow-local
+  source:
+    repoURL: https://github.com/pavankumarpadala24/BankFlow.git
+    targetRevision: REPLACE_GIT_REVISION
+    path: deploy/observability
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: bankflow-observability
+  syncPolicy:
+    automated:
+      prune: false
+      selfHeal: true
+    retry:
+      limit: 5
